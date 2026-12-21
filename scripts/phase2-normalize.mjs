@@ -167,8 +167,8 @@ function ingestGuideDir(dirRel, sourceName, sourceUrl, attribution, defaultSubje
     const slug = slugify(`${sourceName === 'javascript-algorithms' ? 'algo' : 'guide'}-${cleanedTitle}`);
     guides.push({
       content_id: `guide-${slug}`,
-      subject_id: file === 'tih-oop.md' ? 'subj-core-cs' : defaultSubjectId,
-      module_id: file === 'tih-oop.md' ? 'mod-cs-fundamentals' : 'mod-dsa-guides',
+      subject_id: file === 'tih-oop.md' ? 'subj-oop' : defaultSubjectId,
+      module_id: file === 'tih-oop.md' ? 'mod-oop-core' : 'mod-dsa-guides',
       topic_id: `topic-${slug}`,
       title: cleanedTitle,
       content_type: 'lesson_guide',
@@ -198,7 +198,7 @@ ingestGuideDir(
   'tech-interview-handbook',
   'https://github.com/yangshun/tech-interview-handbook',
   'Copyright (c) 2017-Present Yangshun Tay (MIT License)',
-  'subj-core-cs'
+  'subj-oop'
 );
 ingestGuideDir(
   'data/educational-library/dsa',

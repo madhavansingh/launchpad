@@ -27,7 +27,11 @@ const VIEW_LABELS: Record<AppView, string> = {
   problem: 'Problem Studio',
   roadmaps: 'Roadmaps',
   practice: 'Practice',
+  sql: 'SQL Sandbox',
   placement: 'Placement Prep',
+  academics: 'My Academics',
+  assessments: 'My Assessments',
+  teacher: 'Teacher Portal',
   profile: 'Profile & Settings',
   admin: 'Admin Panel',
 };
@@ -54,7 +58,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     { id: 'sheets', label: 'DSA Sheets', icon: <ListChecks className="w-4 h-4" /> },
     { id: 'roadmaps', label: 'Roadmaps', icon: <Compass className="w-4 h-4" /> },
     { id: 'practice', label: 'Practice', icon: <Code2 className="w-4 h-4" /> },
+    { id: 'sql', label: 'SQL Sandbox', icon: <Code2 className="w-4 h-4" /> },
     { id: 'placement', label: 'Placement Prep', icon: <Briefcase className="w-4 h-4" /> },
+    { id: 'academics', label: 'My Academics', icon: <ListChecks className="w-4 h-4" /> },
+    { id: 'assessments', label: 'My Assessments', icon: <ShieldCheck className="w-4 h-4" /> },
+    ...(session?.user.role === 'teacher' || session?.user.role === 'admin'
+      ? [{ id: 'teacher' as AppView, label: 'Teacher Portal', icon: <User className="w-4 h-4" /> }]
+      : []),
     { id: 'profile', label: 'Profile', icon: <User className="w-4 h-4" /> },
     { id: 'admin', label: 'Admin', icon: <ShieldCheck className="w-4 h-4" /> },
   ];

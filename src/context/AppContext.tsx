@@ -22,7 +22,11 @@ export type AppView =
   | 'problem'
   | 'roadmaps'
   | 'practice'
+  | 'sql'
   | 'placement'
+  | 'academics'
+  | 'assessments'
+  | 'teacher'
   | 'profile'
   | 'admin';
 
@@ -175,16 +179,40 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [showToast]);
 
   const refreshAll = useCallback(async () => {
+    const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+    const authError = params?.get('auth_error');
+    const authSuccess = params?.get('auth_success');
+
+    if (authError) {
+      setAuthMode('login');
+      setView('auth');
+    }
+
+    let resolvedSession: AuthSessionUser | null = null;
     try {
       const me = await apiFetch<{ session: AuthSessionUser | null }>('/api/auth/me');
+      resolvedSession = me.session;
       setSession(me.session);
     } catch {
       setSession(null);
     } finally {
       setAuthLoading(false);
     }
+
+    if (authSuccess === 'google' && params) {
+      params.delete('auth_success');
+      const nextSearch = params.toString();
+      window.history.replaceState({}, '', `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}`);
+      if (resolvedSession) {
+        showToast(`Signed in with Google as ${resolvedSession.user.name}.`, 'success');
+        if (resolvedSession.user.role === 'admin') setView('admin');
+        else if (resolvedSession.user.role === 'teacher') setView('teacher');
+        else setView('dashboard');
+      }
+    }
+
     await refreshCatalog();
-  }, [refreshCatalog]);
+  }, [refreshCatalog, showToast]);
 
   useEffect(() => {
     void refreshAll();
@@ -219,13 +247,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     async (email: string, password: string) => {
       const res = await apiFetch<{ token: string; session: AuthSessionUser }>('/api/auth/login', {
         method: 'POST',
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email: email.trim().toLowerCase(), password }),
       });
       setMemoryToken(res.token);
       setSession(res.session);
       await refreshCatalog();
       showToast(`Welcome back, ${res.session.user.name}.`, 'success');
-      setView('dashboard');
+      if (res.session.user.role === 'admin') setView('admin');
+      else if (res.session.user.role === 'teacher') setView('teacher');
+      else setView('dashboard');
     },
     [refreshCatalog, showToast]
   );

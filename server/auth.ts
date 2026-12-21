@@ -2,7 +2,8 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import type { NextFunction, Request, Response } from 'express';
-import { getStore, sanitizeUser, saveStore, type StoredUser } from './store.ts';
+import { prisma } from './db.ts';
+import { dbRoleToApi } from './prismaRepo.ts';
 import type { User } from '../src/types/launchpad.ts';
 
 const SESSION_COOKIE_NAME = 'launchpad_session';
@@ -13,7 +14,9 @@ function resolveSessionSecret(): string {
   const fromEnv = (process.env.SESSION_SECRET || '').trim();
   if (fromEnv.length >= 16) return fromEnv;
   if (IS_PROD) {
-    throw new Error('CONFIGURATION ERROR: SESSION_SECRET environment variable (min 16 chars) is required in production.');
+    throw new Error(
+      'CONFIGURATION ERROR: SESSION_SECRET environment variable (min 16 chars) is required in production.'
+    );
   }
   const secretFile = path.resolve(process.cwd(), 'data', '.session-secret');
   try {
@@ -72,7 +75,7 @@ export function verifySecret(secret: string, storedHash: string): boolean {
   return crypto.timingSafeEqual(keyBuf, derived);
 }
 
-function hashToken(rawToken: string): string {
+export function hashToken(rawToken: string): string {
   return crypto.createHmac('sha256', RUNTIME_SECRET).update(rawToken).digest('hex');
 }
 
@@ -90,25 +93,25 @@ function parseCookies(cookieHeader: string | undefined): Record<string, string> 
   return out;
 }
 
-export function createSession(userId: string, res: Response): string {
-  const store = getStore();
+export async function createSession(userId: string, res: Response): Promise<string> {
   const rawToken = crypto.randomBytes(32).toString('hex');
-  const now = Date.now();
-  const session = {
-    id: `sess-${crypto.randomUUID()}`,
-    userId,
-    tokenHash: hashToken(rawToken),
-    expiresAt: new Date(now + SESSION_TTL_MS).toISOString(),
-    createdAt: new Date(now).toISOString(),
-  };
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + SESSION_TTL_MS);
 
-  // Prune expired sessions opportunistically
-  store.sessions = store.sessions.filter((s) => new Date(s.expiresAt).getTime() > now);
-  store.sessions.push(session);
-  saveStore(store);
+  // Prune expired sessions and persist new session in Supabase PostgreSQL
+  await prisma.session.deleteMany({ where: { expiresAt: { lt: now } } });
+  await prisma.session.create({
+    data: {
+      id: `sess-${crypto.randomUUID()}`,
+      userId,
+      tokenHash: hashToken(rawToken),
+      expiresAt,
+      createdAt: now,
+    },
+  });
 
   const cookieFlags = IS_PROD
-    ? 'HttpOnly; Secure; SameSite=Lax'
+    ? 'HttpOnly; Secure; SameSite=None'
     : 'HttpOnly; SameSite=Lax';
   res.append(
     'Set-Cookie',
@@ -120,20 +123,14 @@ export function createSession(userId: string, res: Response): string {
   return rawToken;
 }
 
-export function clearSessionCookie(res: Response, rawToken?: string): void {
+export async function clearSessionCookie(res: Response, rawToken?: string): Promise<void> {
   if (rawToken) {
-    const store = getStore();
-    const tokenHash = hashToken(rawToken);
-    store.sessions = store.sessions.filter((s) => s.tokenHash !== tokenHash);
-    saveStore(store);
+    await prisma.session.deleteMany({ where: { tokenHash: hashToken(rawToken) } });
   }
   const cookieFlags = IS_PROD
-    ? 'HttpOnly; Secure; SameSite=Lax'
+    ? 'HttpOnly; Secure; SameSite=None'
     : 'HttpOnly; SameSite=Lax';
-  res.append(
-    'Set-Cookie',
-    `${SESSION_COOKIE_NAME}=; Path=/; Max-Age=0; ${cookieFlags}`
-  );
+  res.append('Set-Cookie', `${SESSION_COOKIE_NAME}=; Path=/; Max-Age=0; ${cookieFlags}`);
 }
 
 export function extractTokenFromRequest(req: Request): { token: string | null; viaCookie: boolean } {
@@ -166,47 +163,76 @@ function passesMutationCsrfCheck(req: Request): boolean {
   return false;
 }
 
-export function resolveSessionUser(req: Request): { user: StoredUser; sessionId: string; rawToken: string; viaCookie: boolean } | null {
+export async function resolveSessionUser(
+  req: Request
+): Promise<{ user: User; sessionId: string; rawToken: string; viaCookie: boolean } | null> {
   const { token, viaCookie } = extractTokenFromRequest(req);
   if (!token) return null;
 
-  const store = getStore();
   const tHash = hashToken(token);
-  const now = Date.now();
-  const session = store.sessions.find((s) => s.tokenHash === tHash && new Date(s.expiresAt).getTime() > now);
-  if (!session) return null;
+  const now = new Date();
+  const session = await prisma.session.findFirst({
+    where: { tokenHash: tHash, expiresAt: { gt: now } },
+    include: { user: true },
+  });
+  if (!session || !session.user || !session.user.isActive) return null;
 
-  const user = store.users.find((u) => u.id === session.userId);
-  if (!user) return null;
+  const user: User = {
+    id: session.user.id,
+    email: session.user.email,
+    name: session.user.name,
+    role: dbRoleToApi(session.user.role),
+    createdAt: session.user.createdAt.toISOString(),
+  };
 
   return { user, sessionId: session.id, rawToken: token, viaCookie };
 }
 
-export function attachOptionalAuth(req: AuthenticatedRequest, _res: Response, next: NextFunction): void {
-  const resolved = resolveSessionUser(req);
-  if (resolved) {
-    req.authUser = sanitizeUser(resolved.user);
+export async function attachOptionalAuth(
+  req: AuthenticatedRequest,
+  _res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const resolved = await resolveSessionUser(req);
+    if (resolved) {
+      req.authUser = resolved.user;
+      req.authSessionId = resolved.sessionId;
+    }
+    next();
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function requireAuth(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const resolved = await resolveSessionUser(req);
+    if (!resolved) {
+      res.status(401).json({ error: 'Authentication required. Please sign in to continue.' });
+      return;
+    }
+    if (resolved.viaCookie && !passesMutationCsrfCheck(req)) {
+      res.status(403).json({ error: 'Forbidden: cross-origin state mutation rejected.' });
+      return;
+    }
+    req.authUser = resolved.user;
     req.authSessionId = resolved.sessionId;
+    next();
+  } catch (err) {
+    next(err);
   }
-  next();
 }
 
-export function requireAuth(req: AuthenticatedRequest, res: Response, next: NextFunction): void {
-  const resolved = resolveSessionUser(req);
-  if (!resolved) {
-    res.status(401).json({ error: 'Authentication required. Please sign in to continue.' });
-    return;
-  }
-  if (resolved.viaCookie && !passesMutationCsrfCheck(req)) {
-    res.status(403).json({ error: 'Forbidden: cross-origin state mutation rejected.' });
-    return;
-  }
-  req.authUser = sanitizeUser(resolved.user);
-  req.authSessionId = resolved.sessionId;
-  next();
-}
-
-export function requireTeacherOrAdmin(req: AuthenticatedRequest, res: Response, next: NextFunction): void {
+export function requireTeacherOrAdmin(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+): void {
   if (!req.authUser) {
     res.status(401).json({ error: 'Authentication required.' });
     return;
@@ -218,7 +244,11 @@ export function requireTeacherOrAdmin(req: AuthenticatedRequest, res: Response, 
   next();
 }
 
-export function requireAdmin(req: AuthenticatedRequest, res: Response, next: NextFunction): void {
+export function requireAdmin(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+): void {
   if (!req.authUser) {
     res.status(401).json({ error: 'Authentication required.' });
     return;

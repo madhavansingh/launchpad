@@ -8,7 +8,11 @@ import { SheetsView } from './components/sheets/SheetsView.tsx';
 import { ProblemDetailView } from './components/problem/ProblemDetailView.tsx';
 import { RoadmapsView } from './components/roadmaps/RoadmapsView.tsx';
 import { PracticeView } from './components/practice/PracticeView.tsx';
+import { SqlSandboxView } from './components/sql/SqlSandboxView.tsx';
 import { PlacementPrepView } from './components/placement/PlacementPrepView.tsx';
+import { AcademicsView } from './components/student/AcademicsView.tsx';
+import { AssessmentsView } from './components/assessments/AssessmentsView.tsx';
+import { TeacherPortalView } from './components/teacher/TeacherPortalView.tsx';
 import { ProfileView } from './components/profile/ProfileView.tsx';
 import { AdminView } from './components/admin/AdminView.tsx';
 import { GlobalSearchModal } from './components/ui/GlobalSearchModal.tsx';
@@ -33,7 +37,11 @@ function LaunchpadRouter() {
       {view === 'problem' && <ProblemDetailView />}
       {view === 'roadmaps' && <RoadmapsView />}
       {view === 'practice' && <PracticeView />}
+      {view === 'sql' && <SqlSandboxView />}
       {view === 'placement' && <PlacementPrepView />}
+      {view === 'academics' && <AcademicsView />}
+      {view === 'assessments' && <AssessmentsView />}
+      {view === 'teacher' && <TeacherPortalView />}
       {view === 'profile' && <ProfileView />}
       {view === 'admin' && <AdminView />}
     </AppShell>

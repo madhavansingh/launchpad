@@ -1,0 +1,80 @@
+# Dedicated Isolated Judge0 CE 1.13.1 Deployment Blueprint
+# IMPORTANT:
+#   - Deploy ONLY on a separate Linux VM/host (never alongside Express or Supabase).
+#   - NEVER pass Supabase DATABASE_URL or Launchpad SESSION_SECRET into these containers.
+#   - Redis and PostgreSQL remain strictly on the private `judge0_internal` Docker network.
+
+services:
+  judge0-server:
+    image: judge0/judge0:1.13.1
+    volumes:
+      - ./judge0.conf:/judge0.conf:ro
+    ports:
+      - "127.0.0.1:2358:2358"
+    privileged: true
+    depends_on:
+      judge0-db:
+        condition: service_healthy
+      judge0-redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:2358/system_info || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - judge0_internal
+    restart: unless-stopped
+
+  judge0-worker:
+    image: judge0/judge0:1.13.1
+    command: ["./scripts/workers"]
+    volumes:
+      - ./judge0.conf:/judge0.conf:ro
+    privileged: true
+    depends_on:
+      judge0-db:
+        condition: service_healthy
+      judge0-redis:
+        condition: service_healthy
+    networks:
+      - judge0_internal
+    restart: unless-stopped
+
+  judge0-db:
+    image: postgres:16.2
+    env_file: judge0.conf
+    volumes:
+      - judge0-pgdata:/var/lib/postgresql/data/
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-judge0} -d $${POSTGRES_DB:-judge0}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - judge0_internal
+    restart: unless-stopped
+
+  judge0-redis:
+    image: redis:7.2.4
+    env_file: judge0.conf
+    command: ["sh", "-c", "exec redis-server --appendonly yes --requirepass \"$$REDIS_PASSWORD\""]
+    volumes:
+      - judge0-redisdata:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - judge0_internal
+    restart: unless-stopped
+
+networks:
+  judge0_internal:
+    driver: bridge
+
+volumes:
+  judge0-pgdata:
+  judge0-redisdata:
