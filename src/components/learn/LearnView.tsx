@@ -184,20 +184,48 @@ export function LearnView() {
   );
 
   const activeSubject = useMemo(
-    () => subjects.find((s) => s.id === activeSubjectId) || filteredSubjects[0] || subjects[0],
-    [activeSubjectId, filteredSubjects, subjects]
+    () => filteredSubjects.find((s) => s.id === activeSubjectId) || filteredSubjects[0] || null,
+    [activeSubjectId, filteredSubjects]
   );
 
-  const activeLesson = useMemo(() => {
-    if (!activeSubject) return null;
-    for (const mod of activeSubject.modules) {
-      const found = mod.lessons.find((l) => l.id === activeLessonId);
-      if (found) return { lesson: found, module: mod };
+  // Keep activeSubjectId and activeLessonId strictly synchronized when category changes
+  useEffect(() => {
+    if (!activeSubject) {
+      setActiveSubjectId(null);
+      setActiveLessonId(null);
+      return;
     }
-    const firstMod = activeSubject.modules[0];
-    const firstLesson = firstMod?.lessons[0];
-    return firstMod && firstLesson ? { lesson: firstLesson, module: firstMod } : null;
-  }, [activeLessonId, activeSubject]);
+    if (activeSubject.id !== activeSubjectId) {
+      setActiveSubjectId(activeSubject.id);
+      const firstLesson = activeSubject.modules[0]?.lessons[0];
+      setActiveLessonId(firstLesson?.id || null);
+      return;
+    }
+    const allLessons = activeSubject.modules.flatMap((m) => m.lessons);
+    if (allLessons.length > 0 && !allLessons.some((l) => l.id === activeLessonId)) {
+      setActiveLessonId(allLessons[0].id);
+    }
+  }, [activeSubject, activeSubjectId, activeLessonId]);
+
+  const orderedLessons = useMemo(() => {
+    if (!activeSubject) return [];
+    return activeSubject.modules.flatMap((m) =>
+      m.lessons.map((lesson) => ({ lesson, module: m }))
+    );
+  }, [activeSubject]);
+
+  const activeLessonIndex = useMemo(() => {
+    if (!activeLessonId) return 0;
+    const idx = orderedLessons.findIndex((x) => x.lesson.id === activeLessonId);
+    return idx >= 0 ? idx : 0;
+  }, [activeLessonId, orderedLessons]);
+
+  const activeLesson = orderedLessons[activeLessonIndex] || null;
+  const prevLesson = activeLessonIndex > 0 ? orderedLessons[activeLessonIndex - 1] : null;
+  const nextLesson =
+    activeLessonIndex >= 0 && activeLessonIndex < orderedLessons.length - 1
+      ? orderedLessons[activeLessonIndex + 1]
+      : null;
 
   const handleToggleLesson = async (subjectId: string, lessonId: string) => {
     if (!session) {
@@ -294,7 +322,13 @@ export function LearnView() {
             <button
               key={cat}
               type="button"
-              onClick={() => setCategoryFilter(cat)}
+              onClick={() => {
+                setCategoryFilter(cat);
+                const nextList = cat === 'All' ? subjects : subjects.filter((s) => s.category === cat);
+                const firstSubj = nextList[0] || null;
+                setActiveSubjectId(firstSubj?.id || null);
+                setActiveLessonId(firstSubj?.modules[0]?.lessons[0]?.id || null);
+              }}
               className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
                 categoryFilter === cat
                   ? 'bg-[#635BFF] text-white'
@@ -589,6 +623,14 @@ export function LearnView() {
       {mode === 'courses' && (
       <>
       {/* Subject Picker */}
+      {filteredSubjects.length === 0 ? (
+        <div className="p-8 rounded-xl bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B] text-center space-y-2">
+          <div className="text-sm font-semibold">No courses in {categoryFilter}</div>
+          <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">
+            Try selecting another category or explore Guides &amp; Notes, Practice MCQs, or the Aptitude Bank.
+          </p>
+        </div>
+      ) : (
       <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
         {filteredSubjects.map((subj) => {
           const totalLessons = subj.modules.reduce((acc, m) => acc + m.lessons.length, 0);
@@ -629,6 +671,7 @@ export function LearnView() {
           );
         })}
       </div>
+      )}
 
       {/* Lesson Reader + Module Sidebar */}
       {activeSubject && (
@@ -799,6 +842,27 @@ export function LearnView() {
                         </div>
                       );
                     })}
+                  </div>
+                )}
+                {/* Previous / Next Lesson Navigation */}
+                {(prevLesson || nextLesson) && (
+                  <div className="flex items-center justify-between gap-3 pt-4 border-t border-[#E2E8F0] dark:border-[#1E293B]">
+                    <button
+                      type="button"
+                      disabled={!prevLesson}
+                      onClick={() => prevLesson && setActiveLessonId(prevLesson.lesson.id)}
+                      className="px-3.5 py-2 rounded-lg border border-[#E2E8F0] dark:border-[#1E293B] text-xs font-semibold disabled:opacity-40 hover:border-[#635BFF] transition-colors truncate max-w-[48%]"
+                    >
+                      ← {prevLesson ? prevLesson.lesson.title : 'Start of course'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!nextLesson}
+                      onClick={() => nextLesson && setActiveLessonId(nextLesson.lesson.id)}
+                      className="px-3.5 py-2 rounded-lg bg-[#635BFF] hover:bg-[#5249F5] text-white text-xs font-semibold disabled:opacity-40 transition-colors truncate max-w-[48%]"
+                    >
+                      {nextLesson ? nextLesson.lesson.title : 'Course complete'} →
+                    </button>
                   </div>
                 )}
               </div>
