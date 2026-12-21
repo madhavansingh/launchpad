@@ -178,51 +178,119 @@ export function createApiRouter(): Router {
 
   // --- AUTH (100% Supabase PostgreSQL via Prisma) ---
   router.post('/auth/register', authLimiter, async (req, res) => {
-    const schema = z.object({
-      name: z.string().trim().min(2).max(80),
-      email: z.string().trim().email().max(160),
-      password: z.string().min(6).max(128),
-      college: z.string().trim().max(120).optional(),
-      graduationYear: z.number().int().min(2000).max(2040).optional(),
-      preferredLanguage: z.enum(['javascript', 'python', 'cpp', 'java']).optional(),
-    });
-    const parsed = schema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid registration data.' });
-      return;
-    }
-    const email = parsed.data.email.toLowerCase();
-    const existing = await prisma.user.findUnique({ where: { email } });
-    if (existing) {
-      res.status(409).json({ error: 'An account with this email already exists.' });
-      return;
-    }
-    const userId = `usr-${crypto.randomUUID()}`;
-    const recoveryKey = generateRecoveryKey();
-    await prisma.user.create({
-      data: {
-        id: userId,
-        email,
-        name: parsed.data.name,
-        role: 'STUDENT',
-        passwordHash: hashSecret(parsed.data.password),
-        recoveryKeyHash: hashSecret(recoveryKey),
-        profile: {
-          create: {
-            avatarUrl: '/src/assets/images/avatar_engineer_ananya_1796432654687.jpg',
-            college: parsed.data.college || '',
-            graduationYear: parsed.data.graduationYear || 2027,
-            preferredLanguage: apiLangToDb(parsed.data.preferredLanguage),
-            learningGoals: 'Build strong DSA & Core CS fundamentals for campus placements.',
-            targetCompanies: [],
-            dailyGoal: 2,
+    try {
+      const schema = z.object({
+        name: z.string().trim().min(2, 'Full name must be at least 2 characters.').max(80),
+        email: z.string().trim().email('Please enter a valid email address.').max(160),
+        password: z.string().min(6, 'Password must be at least 6 characters.').max(128),
+        college: z.string().trim().max(120).optional(),
+        graduationYear: z.number().int().min(2000).max(2040).optional(),
+        preferredLanguage: z.enum(['javascript', 'python', 'cpp', 'java']).optional(),
+      });
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid registration data.' });
+        return;
+      }
+      const email = parsed.data.email.toLowerCase();
+      const existing = await prisma.user.findUnique({ where: { email }, select: { id: true } });
+      if (existing) {
+        res.status(409).json({
+          error: 'An account with this email already exists. Please sign in instead.',
+        });
+        return;
+      }
+      const userId = `usr-${crypto.randomUUID()}`;
+      const recoveryKey = generateRecoveryKey();
+      const created = await prisma.user.create({
+        data: {
+          id: userId,
+          email,
+          name: parsed.data.name,
+          role: 'STUDENT',
+          hasPassword: true,
+          passwordHash: hashSecret(parsed.data.password),
+          recoveryKeyHash: hashSecret(recoveryKey),
+          profile: {
+            create: {
+              avatarUrl: '/src/assets/images/avatar_engineer_ananya_1796432654687.jpg',
+              college: parsed.data.college || '',
+              graduationYear: parsed.data.graduationYear || 2027,
+              preferredLanguage: apiLangToDb(parsed.data.preferredLanguage),
+              learningGoals: 'Build strong DSA & Core CS fundamentals for campus placements.',
+              targetCompanies: [],
+              dailyGoal: 2,
+            },
           },
         },
-      },
-    });
-    const token = await createSession(userId, res);
-    const session = await buildAuthPayload(userId);
-    res.status(201).json({ session, recoveryKey, token });
+        include: { profile: true },
+      });
+
+      let token: string;
+      try {
+        token = await createSession(created.id, res);
+      } catch (sessErr) {
+        console.error('POST /api/auth/register session error:', sessErr instanceof Error ? sessErr.message : sessErr);
+        res.status(503).json({
+          error: 'Your account was created, but we could not start your session. Please sign in with your email and password.',
+        });
+        return;
+      }
+
+      const p = created.profile;
+      const session: AuthSessionUser = {
+        user: {
+          id: created.id,
+          email: created.email,
+          name: created.name,
+          role: dbRoleToApi(created.role),
+          createdAt: created.createdAt.toISOString(),
+          hasPassword: true,
+          authProviders: ['password'],
+        },
+        profile: {
+          userId: created.id,
+          avatarUrl: p?.avatarUrl || '/src/assets/images/avatar_engineer_ananya_1796432654687.jpg',
+          college: p?.college || '',
+          degree: p?.degree || '',
+          graduationYear: p?.graduationYear || 2027,
+          preferredLanguage: dbLangToApi(p?.preferredLanguage || 'CPP'),
+          dsaLevel: p?.dsaLevel || '',
+          learningGoals: p?.learningGoals || '',
+          onboardingGoals: p?.onboardingGoals || [],
+          careerPath: p?.careerPath || '',
+          jobType: p?.jobType || '',
+          dailyStudyTime: p?.dailyStudyTime || '',
+          targetCompanies: p?.targetCompanies || [],
+          dailyGoal: p?.dailyGoal || 2,
+          currentStreak: p?.currentStreak || 0,
+          longestStreak: p?.longestStreak || 0,
+          lastActiveDate: p?.lastActiveDate ?? null,
+          onboardingCompletedAt: null,
+          tourCompletedAt: null,
+          checklistDismissedAt: null,
+        },
+        achievements: [],
+        completedPlacementTopics: [],
+      };
+      res.status(201).json({ session, recoveryKey, token });
+    } catch (err: unknown) {
+      const code = (err as { code?: string })?.code;
+      if (code === 'P2002') {
+        res.status(409).json({
+          error: 'An account with this email already exists. Please sign in instead.',
+        });
+        return;
+      }
+      if (code === 'P1001' || code === 'P1002') {
+        res.status(503).json({
+          error: 'Database temporarily unavailable. Please try again in a moment.',
+        });
+        return;
+      }
+      console.error('POST /api/auth/register failed:', err instanceof Error ? err.message : err);
+      res.status(500).json({ error: 'Unable to create your account right now. Please try again.' });
+    }
   });
 
   router.post('/auth/login', authLimiter, async (req, res) => {

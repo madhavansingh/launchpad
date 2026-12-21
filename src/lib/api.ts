@@ -15,7 +15,7 @@ export function resolveApiUrl(url: string): string {
   return `${API_BASE}${url.startsWith('/') ? url : `/${url}`}`;
 }
 
-export async function apiFetch<T>(url: string, options: RequestInit = {}): Promise<T> {
+export async function apiFetch<T>(url: string, options: RequestInit = {}, timeoutMs = 25_000): Promise<T> {
   const headers = new Headers(options.headers || {});
   if (!headers.has('Content-Type') && options.body && typeof options.body === 'string') {
     headers.set('Content-Type', 'application/json');
@@ -25,11 +25,24 @@ export async function apiFetch<T>(url: string, options: RequestInit = {}): Promi
     headers.set('Authorization', `Bearer ${inMemoryToken}`);
   }
 
-  const res = await fetch(resolveApiUrl(url), {
-    ...options,
-    headers,
-    credentials: 'include',
-  });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let res: Response;
+  try {
+    res = await fetch(resolveApiUrl(url), {
+      ...options,
+      headers,
+      credentials: 'include',
+      signal: options.signal ?? controller.signal,
+    });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new Error('The server took too long to respond. Please try again in a moment.');
+    }
+    throw new Error('Unable to reach the Launchpad server. Please check your connection and try again.');
+  } finally {
+    clearTimeout(timer);
+  }
 
   const text = await res.text();
   let data: Record<string, unknown> = {};

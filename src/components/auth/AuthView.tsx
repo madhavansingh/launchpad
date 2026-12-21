@@ -112,6 +112,7 @@ export function AuthView() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading || googleLoading) return;
     setError(null);
     const cleanEmail = email.trim().toLowerCase();
     if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
@@ -566,7 +567,11 @@ export function AuthView() {
                 className="w-full py-2.5 px-4 rounded-xl bg-[#635BFF] hover:bg-[#5249F5] text-white text-sm font-semibold transition-colors disabled:opacity-60 mt-1"
               >
                 {loading
-                  ? 'Please wait...'
+                  ? mode === 'login'
+                    ? 'Signing in...'
+                    : mode === 'register'
+                    ? 'Creating account...'
+                    : 'Updating password...'
                   : mode === 'login'
                   ? 'Sign In'
                   : mode === 'register'

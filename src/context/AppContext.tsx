@@ -308,7 +308,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       });
       setMemoryToken(res.token);
       setSession(res.session);
-      await refreshCatalog();
+      void refreshCatalog();
       showToast(`Welcome back, ${res.session.user.name}.`, 'success');
       if (res.session.user.role === 'admin') setView('admin');
       else if (res.session.user.role === 'teacher') setView('teacher');
@@ -336,7 +336,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       );
       setMemoryToken(res.token);
       setSession(res.session);
-      await refreshCatalog();
+      void refreshCatalog();
       showToast('Account created! Save your recovery key for password resets.', 'success');
       return res.recoveryKey;
     },
