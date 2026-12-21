@@ -34,6 +34,8 @@ export function OnboardingView() {
   const [step, setStep] = useState(1);
   const [completed, setCompleted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [hasFailedOnce, setHasFailedOnce] = useState(false);
+  const [sessionExpired, setSessionExpired] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   // Step 1 — About You
@@ -103,37 +105,53 @@ export function OnboardingView() {
   };
 
   const handleFinish = async () => {
+    if (submitting) return;
     if (!validateStep()) return;
     setSubmitting(true);
     setError(null);
+    setSessionExpired(false);
     try {
       const targetCompanies = companiesInput
         .split(',')
         .map((c) => c.trim())
         .filter(Boolean)
         .slice(0, 15);
-      const res = await apiFetch<{ session: AuthSessionUser }>('/api/onboarding/complete', {
-        method: 'POST',
-        body: JSON.stringify({
-          name: name.trim(),
-          college: college.trim(),
-          degree: degree.trim(),
-          graduationYear,
-          dsaLevel,
-          onboardingGoals: goals,
-          careerPath,
-          targetCompanies,
-          jobType,
-          dailyStudyTime,
-          preferredLanguage,
-          dailyGoal,
-        }),
-      });
+      const safeGradYear =
+        Number.isFinite(graduationYear) && graduationYear >= 2000 && graduationYear <= 2040
+          ? graduationYear
+          : 2027;
+      const res = await apiFetch<{ session: AuthSessionUser }>(
+        '/api/onboarding/complete',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            name: name.trim(),
+            college: college.trim(),
+            degree: degree.trim(),
+            graduationYear: safeGradYear,
+            dsaLevel,
+            onboardingGoals: goals,
+            careerPath,
+            targetCompanies,
+            jobType,
+            dailyStudyTime,
+            preferredLanguage,
+            dailyGoal,
+          }),
+        },
+        20_000
+      );
       setSessionDirect(res.session);
+      setHasFailedOnce(false);
       setCompleted(true);
       showToast('Your personalized Launchpad plan is ready!', 'success');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to save onboarding answers.');
+      const msg = err instanceof Error ? err.message : 'Unable to save onboarding answers.';
+      setHasFailedOnce(true);
+      if (/authentication required|sign in/i.test(msg)) {
+        setSessionExpired(true);
+      }
+      setError(msg);
     } finally {
       setSubmitting(false);
     }
@@ -248,9 +266,18 @@ export function OnboardingView() {
           {error && (
             <div
               role="alert"
-              className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-xs text-rose-700 dark:text-rose-300"
+              className="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-xs text-rose-700 dark:text-rose-300 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
             >
-              {error}
+              <span>{error}</span>
+              {sessionExpired && (
+                <button
+                  type="button"
+                  onClick={() => navigate('auth', { authMode: 'login' })}
+                  className="px-3 py-1 rounded-lg bg-rose-600 text-white font-semibold shrink-0 hover:bg-rose-700"
+                >
+                  Sign In Again
+                </button>
+              )}
             </div>
           )}
 
@@ -607,7 +634,13 @@ export function OnboardingView() {
                 onClick={() => void handleFinish()}
                 className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#635BFF] hover:bg-[#5249F5] text-white text-xs font-semibold transition-colors disabled:opacity-60"
               >
-                <span>{submitting ? 'Saving Setup...' : 'Finish Setup'}</span>
+                <span>
+                  {submitting
+                    ? 'Saving your preferences...'
+                    : hasFailedOnce
+                    ? 'Retry Save'
+                    : 'Finish Setup'}
+                </span>
                 <CheckCircle2 className="w-3.5 h-3.5" />
               </button>
             )}

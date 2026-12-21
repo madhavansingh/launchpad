@@ -41,14 +41,14 @@ interface NavigateOptions {
   sheetId?: string;
   problemSlug?: string;
   roadmapId?: string;
-  authMode?: 'login' | 'register' | 'forgot';
+  authMode?: 'login' | 'register';
 }
 
 interface AppContextValue {
   theme: 'light' | 'dark';
   toggleTheme: () => void;
   view: AppView;
-  authMode: 'login' | 'register' | 'forgot';
+  authMode: 'login' | 'register';
   activeSheetId: string;
   activeProblemSlug: string;
   activeRoadmapId: string;
@@ -79,7 +79,7 @@ interface AppContextValue {
     college?: string;
     graduationYear?: number;
     preferredLanguage?: ProgrammingLanguage;
-  }) => Promise<string>;
+  }) => Promise<void>;
   logout: () => Promise<void>;
   loggingOut: boolean;
   tourOpen: boolean;
@@ -106,7 +106,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   });
 
   const [view, setView] = useState<AppView>('landing');
-  const [authMode, setAuthMode] = useState<'login' | 'register' | 'forgot'>('login');
+  const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
   const [activeSheetId, setActiveSheetId] = useState<string>('sheet-launchpad-core');
   const [activeProblemSlug, setActiveProblemSlug] = useState<string>('pair-sum-indices');
   const [activeRoadmapId, setActiveRoadmapId] = useState<string>('rm-launchpad-dsa');
@@ -327,7 +327,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       graduationYear?: number;
       preferredLanguage?: ProgrammingLanguage;
     }) => {
-      const res = await apiFetch<{ token: string; recoveryKey: string; session: AuthSessionUser }>(
+      const res = await apiFetch<{ token: string; session: AuthSessionUser }>(
         '/api/auth/register',
         {
           method: 'POST',
@@ -337,8 +337,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setMemoryToken(res.token);
       setSession(res.session);
       void refreshCatalog();
-      showToast('Account created! Save your recovery key for password resets.', 'success');
-      return res.recoveryKey;
+      if (res.session.user.role === 'student' && !res.session.profile.onboardingCompletedAt) {
+        setView('onboarding');
+        showToast(`Account created! Welcome to Launchpad, ${res.session.user.name}.`, 'success');
+      } else {
+        setView('dashboard');
+        showToast('Account created successfully.', 'success');
+      }
     },
     [refreshCatalog, showToast]
   );

@@ -101,11 +101,10 @@ async function main() {
       assert.equal(res.status, 201);
       const data = (await res.json()) as {
         token: string;
-        recoveryKey: string;
         session: { user: { id: string; email: string; role: string } };
       };
       assert.ok(data.token);
-      assert.ok(data.recoveryKey);
+      assert.equal('recoveryKey' in data, false);
       assert.equal(data.session.user.email, testEmail);
       assert.equal(data.session.user.role, 'student');
       token = data.token;

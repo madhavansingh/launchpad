@@ -21,7 +21,7 @@ import {
 } from 'recharts';
 import { useApp } from '../../context/AppContext.tsx';
 import { apiFetch } from '../../lib/api.ts';
-import { dsaLevelLabel } from '../../data/onboardingOptions.ts';
+import { buildPersonalizedPlan, dsaLevelLabel } from '../../data/onboardingOptions.ts';
 import type { AuthSessionUser, DashboardStats } from '../../types/launchpad.ts';
 
 export function DashboardView() {
@@ -162,6 +162,20 @@ export function DashboardView() {
   const showChecklist =
     session?.user.role === 'student' && !profile?.checklistDismissedAt && !allChecklistDone;
 
+  const dailyPlan =
+    session?.user.role === 'student' && profile
+      ? buildPersonalizedPlan({
+          dsaLevel: profile.dsaLevel,
+          onboardingGoals: profile.onboardingGoals || [],
+          careerPath: profile.careerPath,
+          dailyStudyTime: profile.dailyStudyTime,
+          preferredLanguage: profile.preferredLanguage,
+          dailyGoal: profile.dailyGoal,
+          solvedCount: stats.solvedCount,
+          easySolved: difficultyBreakdown.Easy.solved,
+        })
+      : null;
+
   return (
     <div className="space-y-6">
       {/* Page Heading */}
@@ -243,6 +257,52 @@ export function DashboardView() {
                 Placement Prep
               </button>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Personalized Daily Study Plan */}
+      {dailyPlan && (
+        <div className="p-5 sm:p-6 rounded-xl bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B] space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h2 className="font-display text-base font-bold">Today&apos;s Adaptive Plan</h2>
+              <p className="text-xs text-[#64748B] dark:text-[#94A3B8] mt-0.5">
+                {dailyPlan.headline} — {dailyPlan.summary}
+              </p>
+            </div>
+            <span className="font-mono text-xs font-semibold text-[#635BFF] shrink-0">
+              {dailyPlan.totalMinutes} min total
+            </span>
+          </div>
+          <div className="grid md:grid-cols-3 gap-3">
+            {dailyPlan.blocks.map((block) => (
+              <div
+                key={block.id}
+                className="p-4 rounded-xl bg-[#F8FAFC] dark:bg-[#0B0F19] border border-[#E2E8F0] dark:border-[#1E293B] flex flex-col justify-between gap-3"
+              >
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-[#111827] dark:text-[#F8FAFC]">
+                      {block.title}
+                    </span>
+                    <span className="font-mono text-[11px] text-[#64748B] shrink-0">
+                      ~{block.minutes}m
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8] leading-relaxed">
+                    {block.subtitle}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => navigate(block.targetView)}
+                  className="text-left text-xs font-semibold text-[#635BFF] hover:underline"
+                >
+                  {block.cta} →
+                </button>
+              </div>
+            ))}
           </div>
         </div>
       )}

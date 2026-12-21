@@ -91,3 +91,133 @@ export function isValidAvatarUrl(url: string): boolean {
 export function dsaLevelLabel(id: string): string {
   return DSA_LEVELS.find((l) => l.id === id)?.title || id || 'Not set';
 }
+
+export interface DailyPlanBlock {
+  id: string;
+  title: string;
+  subtitle: string;
+  minutes: number;
+  targetView: 'learn' | 'sheets' | 'roadmaps' | 'practice' | 'sql' | 'placement';
+  cta: string;
+}
+
+export interface PersonalizedPlan {
+  totalMinutes: number;
+  headline: string;
+  summary: string;
+  blocks: DailyPlanBlock[];
+}
+
+function parseStudyMinutes(label: string): number {
+  if (label === '30 minutes') return 30;
+  if (label === '1 hour') return 60;
+  if (label === '2 hours') return 120;
+  if (label === '3 hours') return 180;
+  if (label === '4+ hours') return 240;
+  return 60;
+}
+
+export function buildPersonalizedPlan(params: {
+  dsaLevel: string;
+  onboardingGoals: string[];
+  careerPath: string;
+  dailyStudyTime: string;
+  preferredLanguage: ProgrammingLanguage;
+  dailyGoal: number;
+  solvedCount: number;
+  easySolved: number;
+}): PersonalizedPlan {
+  const totalMinutes = parseStudyMinutes(params.dailyStudyTime);
+  const langLabel =
+    PROGRAMMING_LANGUAGES.find((l) => l.id === params.preferredLanguage)?.label || 'C++';
+  const goalsLower = params.onboardingGoals.map((g) => g.toLowerCase());
+  const careerLower = (params.careerPath || '').toLowerCase();
+
+  const isBeginner =
+    params.dsaLevel === 'complete_beginner' ||
+    params.dsaLevel === 'beginner' ||
+    (params.solvedCount < 3 && params.dsaLevel !== 'advanced');
+  const wantsSql =
+    goalsLower.some((g) => g.includes('sql') || g.includes('database')) ||
+    careerLower.includes('data') ||
+    careerLower.includes('full stack');
+  const wantsPlacement =
+    goalsLower.some((g) => g.includes('placement') || g.includes('interview') || g.includes('aptitude'));
+  const wantsAiMl = careerLower.includes('ai/ml') || careerLower.includes('data');
+
+  const learnMins = Math.round(totalMinutes * (isBeginner ? 0.45 : 0.25));
+  const practiceMins = Math.round(totalMinutes * (isBeginner ? 0.35 : 0.5));
+  const bonusMins = Math.max(10, totalMinutes - learnMins - practiceMins);
+
+  const blocks: DailyPlanBlock[] = [];
+
+  blocks.push({
+    id: 'concepts',
+    title: wantsAiMl
+      ? 'Python & Core Fundamentals'
+      : isBeginner
+      ? 'Programming & DSA Fundamentals'
+      : 'Core CS & Pattern Review',
+    subtitle: isBeginner
+      ? `Read structured introductory lessons in ${langLabel}.`
+      : `Review high-yield concepts and templates in ${langLabel}.`,
+    minutes: learnMins,
+    targetView: isBeginner ? 'learn' : 'roadmaps',
+    cta: isBeginner ? 'Open Library' : 'View Roadmap',
+  });
+
+  blocks.push({
+    id: 'practice',
+    title: isBeginner
+      ? `Solve ${params.dailyGoal} Easy DSA Problem${params.dailyGoal === 1 ? '' : 's'}`
+      : params.solvedCount >= 10
+      ? `Solve ${params.dailyGoal} Medium/Hard Problem${params.dailyGoal === 1 ? '' : 's'}`
+      : `Solve ${params.dailyGoal} Topic-wise Problem${params.dailyGoal === 1 ? '' : 's'}`,
+    subtitle: `Use ${langLabel} inside Launchpad DSA Sheets & Practice.`,
+    minutes: practiceMins,
+    targetView: params.dsaLevel === 'advanced' ? 'practice' : 'sheets',
+    cta: params.dsaLevel === 'advanced' ? 'Start Practice' : 'Open DSA Sheets',
+  });
+
+  if (wantsSql) {
+    blocks.push({
+      id: 'sql',
+      title: 'SQL Query Drill',
+      subtitle: 'Run real SELECT/JOIN/Window exercises in the SQL Sandbox.',
+      minutes: bonusMins,
+      targetView: 'sql',
+      cta: 'Open SQL Sandbox',
+    });
+  } else if (wantsPlacement) {
+    blocks.push({
+      id: 'placement',
+      title: 'Placement & Aptitude Prep',
+      subtitle: 'Practice aptitude questions and core CS interview topics.',
+      minutes: bonusMins,
+      targetView: 'placement',
+      cta: 'Placement Prep',
+    });
+  } else {
+    blocks.push({
+      id: 'roadmap',
+      title: 'Structured Roadmap Step',
+      subtitle: 'Complete one focused module to keep steady momentum.',
+      minutes: bonusMins,
+      targetView: 'roadmaps',
+      cta: 'Resume Roadmap',
+    });
+  }
+
+  return {
+    totalMinutes,
+    headline: `${params.dailyStudyTime || '1 hour'} · ${params.dailyGoal} problem${params.dailyGoal === 1 ? '' : 's'}/day in ${langLabel}`,
+    summary: wantsAiMl
+      ? 'Tailored for Python, data fundamentals, and steady algorithmic problem solving.'
+      : careerLower.includes('full stack')
+      ? 'Balanced across DSA, DBMS/SQL, and core engineering fundamentals.'
+      : isBeginner
+      ? 'Focused on building strong fundamentals before ramping up difficulty.'
+      : 'Prioritizing topic-wise DSA mastery and placement readiness.',
+    blocks,
+  };
+}

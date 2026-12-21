@@ -46,11 +46,6 @@ function yesterdayDateStr(dateStr: string): string {
   return d.toISOString().slice(0, 10);
 }
 
-function generateRecoveryKey(): string {
-  const bytes = crypto.randomBytes(8).toString('hex').toUpperCase();
-  return `LP-${bytes.slice(0, 4)}-${bytes.slice(4, 8)}-${bytes.slice(8, 12)}-${bytes.slice(12, 16)}`;
-}
-
 async function buildAuthPayload(userId: string): Promise<AuthSessionUser | null> {
   const user = await prisma.user.findUnique({
     where: { id: userId },
@@ -201,7 +196,6 @@ export function createApiRouter(): Router {
         return;
       }
       const userId = `usr-${crypto.randomUUID()}`;
-      const recoveryKey = generateRecoveryKey();
       const created = await prisma.user.create({
         data: {
           id: userId,
@@ -210,7 +204,8 @@ export function createApiRouter(): Router {
           role: 'STUDENT',
           hasPassword: true,
           passwordHash: hashSecret(parsed.data.password),
-          recoveryKeyHash: hashSecret(recoveryKey),
+          // Populate legacy non-nullable column with an unrecoverable random hash (recovery-key flow removed)
+          recoveryKeyHash: hashSecret(crypto.randomBytes(24).toString('hex')),
           profile: {
             create: {
               avatarUrl: '/src/assets/images/avatar_engineer_ananya_1796432654687.jpg',
@@ -273,7 +268,7 @@ export function createApiRouter(): Router {
         achievements: [],
         completedPlacementTopics: [],
       };
-      res.status(201).json({ session, recoveryKey, token });
+      res.status(201).json({ session, token });
     } catch (err: unknown) {
       const code = (err as { code?: string })?.code;
       if (code === 'P2002') {
@@ -353,31 +348,6 @@ export function createApiRouter(): Router {
     }
     const session = await buildAuthPayload(req.authUser.id);
     res.json({ session });
-  });
-
-  router.post('/auth/forgot-password', authLimiter, async (req, res) => {
-    const schema = z.object({
-      email: z.string().trim().email(),
-      recoveryKey: z.string().trim().min(6),
-      newPassword: z.string().min(6).max(128),
-    });
-    const parsed = schema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({ error: 'Valid email, recovery key, and new password (min 6 chars) are required.' });
-      return;
-    }
-    const user = await prisma.user.findUnique({ where: { email: parsed.data.email.toLowerCase() } });
-    if (!user || !verifySecret(parsed.data.recoveryKey.toUpperCase(), user.recoveryKeyHash)) {
-      res.status(403).json({ error: 'Invalid email or recovery key.' });
-      return;
-    }
-    const newRecoveryKey = generateRecoveryKey();
-    await prisma.user.update({
-      where: { id: user.id },
-      data: { passwordHash: hashSecret(parsed.data.newPassword), recoveryKeyHash: hashSecret(newRecoveryKey) },
-    });
-    await prisma.session.deleteMany({ where: { userId: user.id } });
-    res.json({ ok: true, newRecoveryKey });
   });
 
   router.post('/auth/change-password', requireAuth, async (req: AuthenticatedRequest, res) => {
@@ -496,94 +466,156 @@ export function createApiRouter(): Router {
   });
 
   router.post('/onboarding/complete', requireAuth, async (req: AuthenticatedRequest, res) => {
-    const schema = z.object({
-      name: z.string().trim().min(2).max(80),
-      college: z.string().trim().max(120).optional().default(''),
-      degree: z.string().trim().max(120).optional().default(''),
-      graduationYear: z.number().int().min(2000).max(2040).optional().default(2027),
-      dsaLevel: z.enum(['complete_beginner', 'beginner', 'intermediate', 'advanced']),
-      onboardingGoals: z.array(z.string().trim().min(1).max(80)).min(1).max(12),
-      careerPath: z.string().trim().min(1).max(80),
-      targetCompanies: z.array(z.string().trim().max(60)).max(20).optional().default([]),
-      jobType: z.string().trim().max(80).optional().default(''),
-      dailyStudyTime: z.string().trim().min(1).max(40),
-      preferredLanguage: z.enum(['javascript', 'python', 'cpp', 'java']),
-      dailyGoal: z.number().int().min(1).max(20),
-    });
-    const parsed = schema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({ error: 'Please complete all required onboarding steps.' });
-      return;
-    }
-    const userId = req.authUser!.id;
-    const summaryGoals = parsed.data.onboardingGoals.join(', ');
-    await prisma.$transaction([
-      prisma.user.update({
+    try {
+      const schema = z.object({
+        name: z.string().trim().min(2).max(80),
+        college: z.string().trim().max(120).optional().default(''),
+        degree: z.string().trim().max(120).optional().default(''),
+        graduationYear: z.number().int().min(2000).max(2040).optional().default(2027),
+        dsaLevel: z.enum(['complete_beginner', 'beginner', 'intermediate', 'advanced']),
+        onboardingGoals: z.array(z.string().trim().min(1).max(80)).min(1).max(12),
+        careerPath: z.string().trim().min(1).max(80),
+        targetCompanies: z.array(z.string().trim().max(60)).max(20).optional().default([]),
+        jobType: z.string().trim().max(80).optional().default(''),
+        dailyStudyTime: z.string().trim().min(1).max(40),
+        preferredLanguage: z.enum(['javascript', 'python', 'cpp', 'java']),
+        dailyGoal: z.number().int().min(1).max(20),
+      });
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: parsed.error.issues[0]?.message || 'Please complete all required onboarding steps.' });
+        return;
+      }
+      const userId = req.authUser!.id;
+      const summaryGoals = parsed.data.onboardingGoals.join(', ');
+      const profileData = {
+        college: parsed.data.college,
+        degree: parsed.data.degree,
+        graduationYear: parsed.data.graduationYear,
+        dsaLevel: parsed.data.dsaLevel,
+        onboardingGoals: parsed.data.onboardingGoals,
+        learningGoals: summaryGoals.slice(0, 400),
+        careerPath: parsed.data.careerPath,
+        targetCompanies: parsed.data.targetCompanies,
+        jobType: parsed.data.jobType,
+        dailyStudyTime: parsed.data.dailyStudyTime,
+        preferredLanguage: apiLangToDb(parsed.data.preferredLanguage),
+        dailyGoal: parsed.data.dailyGoal,
+        onboardingCompletedAt: new Date(),
+      };
+      // Single atomic nested write returning updated user + profile (avoids extra round-trips)
+      const updated = await prisma.user.update({
         where: { id: userId },
-        data: { name: parsed.data.name }, // Never alter role
-      }),
-      prisma.profile.upsert({
-        where: { userId },
-        update: {
-          college: parsed.data.college,
-          degree: parsed.data.degree,
-          graduationYear: parsed.data.graduationYear,
-          dsaLevel: parsed.data.dsaLevel,
-          onboardingGoals: parsed.data.onboardingGoals,
-          learningGoals: summaryGoals.slice(0, 400),
-          careerPath: parsed.data.careerPath,
-          targetCompanies: parsed.data.targetCompanies,
-          jobType: parsed.data.jobType,
-          dailyStudyTime: parsed.data.dailyStudyTime,
-          preferredLanguage: apiLangToDb(parsed.data.preferredLanguage),
-          dailyGoal: parsed.data.dailyGoal,
-          onboardingCompletedAt: new Date(),
+        data: {
+          name: parsed.data.name, // Never alter role
+          profile: {
+            upsert: {
+              update: profileData,
+              create: profileData,
+            },
+          },
         },
-        create: {
-          userId,
-          college: parsed.data.college,
-          degree: parsed.data.degree,
-          graduationYear: parsed.data.graduationYear,
-          dsaLevel: parsed.data.dsaLevel,
-          onboardingGoals: parsed.data.onboardingGoals,
-          learningGoals: summaryGoals.slice(0, 400),
-          careerPath: parsed.data.careerPath,
-          targetCompanies: parsed.data.targetCompanies,
-          jobType: parsed.data.jobType,
-          dailyStudyTime: parsed.data.dailyStudyTime,
-          preferredLanguage: apiLangToDb(parsed.data.preferredLanguage),
-          dailyGoal: parsed.data.dailyGoal,
-          onboardingCompletedAt: new Date(),
+        include: {
+          profile: true,
+          achievements: true,
+          oauthAccounts: { select: { provider: true } },
         },
-      }),
-    ]);
-    res.json({ session: await buildAuthPayload(userId) });
+      });
+      const p = updated.profile;
+      const providers = Array.from(
+        new Set([
+          ...(updated.hasPassword ? ['password'] : []),
+          ...updated.oauthAccounts.map((a) => a.provider),
+        ])
+      );
+      const session: AuthSessionUser = {
+        user: {
+          id: updated.id,
+          email: updated.email,
+          name: updated.name,
+          role: dbRoleToApi(updated.role),
+          createdAt: updated.createdAt.toISOString(),
+          hasPassword: updated.hasPassword,
+          authProviders: providers.length > 0 ? providers : ['password'],
+        },
+        profile: {
+          userId: updated.id,
+          avatarUrl: p?.avatarUrl || '/src/assets/images/avatar_engineer_ananya_1796432654687.jpg',
+          college: p?.college || '',
+          degree: p?.degree || '',
+          graduationYear: p?.graduationYear || 2027,
+          preferredLanguage: dbLangToApi(p?.preferredLanguage || 'CPP'),
+          dsaLevel: p?.dsaLevel || '',
+          learningGoals: p?.learningGoals || '',
+          onboardingGoals: p?.onboardingGoals || [],
+          careerPath: p?.careerPath || '',
+          jobType: p?.jobType || '',
+          dailyStudyTime: p?.dailyStudyTime || '',
+          targetCompanies: p?.targetCompanies || [],
+          dailyGoal: p?.dailyGoal || 2,
+          currentStreak: p?.currentStreak || 0,
+          longestStreak: p?.longestStreak || 0,
+          lastActiveDate: p?.lastActiveDate ?? null,
+          onboardingCompletedAt: p?.onboardingCompletedAt ? p.onboardingCompletedAt.toISOString() : null,
+          tourCompletedAt: p?.tourCompletedAt ? p.tourCompletedAt.toISOString() : null,
+          checklistDismissedAt: p?.checklistDismissedAt ? p.checklistDismissedAt.toISOString() : null,
+        },
+        achievements: updated.achievements.map((a) => ({
+          id: a.id,
+          userId: a.userId,
+          code: a.code,
+          title: a.title,
+          description: a.description,
+          unlockedAt: a.unlockedAt.toISOString(),
+        })),
+        completedPlacementTopics: [],
+      };
+      res.json({ session });
+    } catch (err: unknown) {
+      const code = (err as { code?: string })?.code;
+      console.error('POST /api/onboarding/complete failed:', err instanceof Error ? err.message : err);
+      if (code === 'P1001' || code === 'P1002' || code === 'P2028') {
+        res.status(503).json({ error: 'Database temporarily unavailable. Please retry saving your setup.' });
+        return;
+      }
+      res.status(500).json({ error: 'Unable to save your preferences right now. Please try again.' });
+    }
   });
 
   router.post('/profile/tour-complete', requireAuth, async (req: AuthenticatedRequest, res) => {
-    const userId = req.authUser!.id;
-    await prisma.profile.upsert({
-      where: { userId },
-      update: { tourCompletedAt: new Date() },
-      create: { userId, tourCompletedAt: new Date() },
-    });
-    res.json({ session: await buildAuthPayload(userId) });
+    try {
+      const userId = req.authUser!.id;
+      await prisma.profile.upsert({
+        where: { userId },
+        update: { tourCompletedAt: new Date() },
+        create: { userId, tourCompletedAt: new Date() },
+      });
+      res.json({ session: await buildAuthPayload(userId) });
+    } catch (err) {
+      console.error('POST /api/profile/tour-complete failed:', err instanceof Error ? err.message : err);
+      res.status(503).json({ error: 'Unable to update tour status right now.' });
+    }
   });
 
   router.post('/profile/checklist-dismiss', requireAuth, async (req: AuthenticatedRequest, res) => {
-    const schema = z.object({ dismissed: z.boolean() });
-    const parsed = schema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({ error: 'Invalid checklist request.' });
-      return;
+    try {
+      const schema = z.object({ dismissed: z.boolean() });
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: 'Invalid checklist request.' });
+        return;
+      }
+      const userId = req.authUser!.id;
+      await prisma.profile.upsert({
+        where: { userId },
+        update: { checklistDismissedAt: parsed.data.dismissed ? new Date() : null },
+        create: { userId, checklistDismissedAt: parsed.data.dismissed ? new Date() : null },
+      });
+      res.json({ session: await buildAuthPayload(userId) });
+    } catch (err) {
+      console.error('POST /api/profile/checklist-dismiss failed:', err instanceof Error ? err.message : err);
+      res.status(503).json({ error: 'Unable to update checklist status right now.' });
     }
-    const userId = req.authUser!.id;
-    await prisma.profile.upsert({
-      where: { userId },
-      update: { checklistDismissedAt: parsed.data.dismissed ? new Date() : null },
-      create: { userId, checklistDismissedAt: parsed.data.dismissed ? new Date() : null },
-    });
-    res.json({ session: await buildAuthPayload(userId) });
   });
 
   // --- CATALOG & PROBLEMS ---
