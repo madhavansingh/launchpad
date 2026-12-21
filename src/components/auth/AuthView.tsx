@@ -48,6 +48,8 @@ const AUTH_ERROR_MESSAGES: Record<string, string> = {
   google_state_mismatch: 'Sign-in session expired or failed verification. Please try again.',
   google_invalid_token: 'Unable to verify your Google identity token. Please try again.',
   google_auth_failed: 'Google authentication failed. Please try again or use email/password.',
+  google_session_unavailable:
+    'Google verified your account, but your browser could not store the cross-site session. Please try again or sign in with email and password.',
   account_disabled: 'This account has been deactivated. Contact your administrator.',
 };
 

@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { apiFetch, setMemoryToken } from '../lib/api.ts';
 import type {
   AuthSessionUser,
@@ -120,6 +120,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [userRoadmapProgress, setUserRoadmapProgress] = useState<Record<string, string[]>>({});
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [searchOpen, setSearchOpen] = useState<boolean>(false);
+  const oauthHandledRef = useRef<boolean>(false);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -182,10 +183,36 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
     const authError = params?.get('auth_error');
     const authSuccess = params?.get('auth_success');
+    const authCode = params?.get('auth_code');
 
     if (authError) {
       setAuthMode('login');
       setView('auth');
+    }
+
+    if (authSuccess === 'google' && params && !oauthHandledRef.current) {
+      oauthHandledRef.current = true;
+      params.delete('auth_success');
+      params.delete('auth_code');
+      const nextSearch = params.toString();
+      window.history.replaceState({}, '', `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}`);
+
+      if (authCode) {
+        try {
+          const exchanged = await apiFetch<{ token: string }>('/api/auth/google/exchange', {
+            method: 'POST',
+            body: JSON.stringify({ code: authCode }),
+          });
+          if (exchanged.token) {
+            setMemoryToken(exchanged.token);
+          }
+        } catch (err) {
+          showToast(
+            err instanceof Error ? err.message : 'Unable to complete Google sign-in.',
+            'error'
+          );
+        }
+      }
     }
 
     let resolvedSession: AuthSessionUser | null = null;
@@ -199,15 +226,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setAuthLoading(false);
     }
 
-    if (authSuccess === 'google' && params) {
-      params.delete('auth_success');
-      const nextSearch = params.toString();
-      window.history.replaceState({}, '', `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}`);
+    if (authSuccess === 'google') {
       if (resolvedSession) {
         showToast(`Signed in with Google as ${resolvedSession.user.name}.`, 'success');
         if (resolvedSession.user.role === 'admin') setView('admin');
         else if (resolvedSession.user.role === 'teacher') setView('teacher');
         else setView('dashboard');
+      } else {
+        setAuthMode('login');
+        setView('auth');
+        showToast(
+          'Google sign-in verified, but your browser did not retain the session. Please try again or use email/password.',
+          'error'
+        );
       }
     }
 
