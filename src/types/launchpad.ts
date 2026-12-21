@@ -1,7 +1,7 @@
 export type Difficulty = 'Easy' | 'Medium' | 'Hard';
 export type Platform = 'LeetCode' | 'GeeksforGeeks' | 'CodeStudio' | 'Launchpad';
 export type ProgrammingLanguage = 'javascript' | 'python' | 'cpp' | 'java';
-export type UserRole = 'student' | 'admin';
+export type UserRole = 'student' | 'teacher' | 'admin';
 
 export interface User {
   id: string;
@@ -35,6 +35,12 @@ export interface DSASheet {
   estimatedHours: number;
   featured: boolean;
   createdAt: string;
+  sourceAttribution?: {
+    repo: string;
+    url: string;
+    license: string;
+    importedAt: string;
+  };
 }
 
 export interface Topic {
@@ -225,4 +231,87 @@ export interface ExecutionResult {
   statusDescription: string;
   time: string | null;
   memory: number | null;
+}
+
+// --- Launchpad Independent Educational Content Library ---
+export type ContentStatus = 'DRAFT' | 'IN_REVIEW' | 'PUBLISHED' | 'ARCHIVED';
+export type ContentOrigin = 'ORIGINAL_LAUNCHPAD' | 'OPEN_LICENSED' | 'AI_DRAFT';
+export type SubjectCategory = 'DSA' | 'Languages' | 'Core CS' | 'SQL' | 'Aptitude' | 'Placement';
+
+export interface CodeExample {
+  language: ProgrammingLanguage | 'sql' | 'text';
+  label: string;
+  code: string;
+}
+
+export interface Lesson {
+  id: string;
+  moduleId: string;
+  title: string;
+  orderIndex: number;
+  estimatedMinutes: number;
+  summary: string;
+  content: string;
+  keyTakeaways: string[];
+  examples: CodeExample[];
+  complexity?: {
+    time?: string;
+    space?: string;
+  };
+  status: ContentStatus;
+  origin?: ContentOrigin;
+  version: number;
+  updatedAt: string;
+}
+
+export interface MCQQuestion {
+  id: string;
+  moduleId: string;
+  question: string;
+  options: string[];
+  correctIndex: number;
+  explanation: string;
+  difficulty: Difficulty;
+  status: ContentStatus;
+}
+
+export interface SubjectModule {
+  id: string;
+  subjectId: string;
+  title: string;
+  orderIndex: number;
+  description: string;
+  lessons: Lesson[];
+  quizzes: MCQQuestion[];
+}
+
+export interface Subject {
+  id: string;
+  slug: string;
+  title: string;
+  category: SubjectCategory;
+  description: string;
+  level: 'Beginner' | 'Intermediate' | 'Advanced';
+  estimatedHours: number;
+  status: ContentStatus;
+  version: number;
+  updatedAt: string;
+  modules: SubjectModule[];
+}
+
+export interface UserLessonProgress {
+  userId: string;
+  subjectId: string;
+  lessonId: string;
+  completed: boolean;
+  completedAt: string | null;
+}
+
+export interface UserQuizAttempt {
+  userId: string;
+  subjectId: string;
+  quizId: string;
+  selectedIndex: number;
+  correct: boolean;
+  attemptedAt: string;
 }

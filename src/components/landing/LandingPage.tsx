@@ -21,7 +21,7 @@ const TESTIMONIALS = [
     college: 'NIT Trichy · Class of 2025',
     avatar: '/src/assets/images/avatar_engineer_ananya_1796432654687.jpg',
     quote:
-      'Before Launchpad, my prep was scattered across five browser tabs. Following the Striver A2Z topic sequence and tracking daily streaks pushed me from 40 to 260 solved problems in four months.',
+      'Before Launchpad, my prep was scattered across five browser tabs. Following the structured Launchpad DSA track and tracking daily streaks gave me a clear path for campus placements.',
   },
   {
     name: 'Rohan Kulkarni',
@@ -175,9 +175,9 @@ export function LandingPage() {
 
             <div className="mt-10 pt-6 border-t border-[#E2E8F0] dark:border-[#1E293B] grid grid-cols-3 gap-6">
               <div>
-                <div className="font-display text-2xl font-bold tabular-nums">4 Sheets</div>
+                <div className="font-display text-2xl font-bold tabular-nums">6 Tracks</div>
                 <div className="text-xs text-[#64748B] dark:text-[#94A3B8] mt-0.5">
-                  A2Z, SDE, Blind 75 & 450
+                  DSA, Core CS, SQL & Aptitude
                 </div>
               </div>
               <div>
@@ -202,7 +202,7 @@ export function LandingPage() {
                 <div>
                   <div className="text-xs text-[#64748B] dark:text-[#94A3B8]">Student Workspace Preview</div>
                   <div className="font-display text-base font-semibold mt-0.5">
-                    Striver A2Z DSA Sheet · Progress Overview
+                    Launchpad Core DSA Track · Progress Overview
                   </div>
                 </div>
                 <div className="flex items-center gap-1.5 text-xs font-medium text-[#16A34A] tabular-nums">
@@ -606,18 +606,18 @@ export function LandingPage() {
             <div className="text-xs font-semibold mb-3">DSA & Practice</div>
             <ul className="space-y-2 text-xs text-[#64748B] dark:text-[#94A3B8]">
               <li>
-                <button type="button" onClick={() => navigate('sheets')} className="hover:text-[#111827] dark:hover:text-[#F8FAFC]">
-                  Striver A2Z Sheet
+                <button type="button" onClick={() => navigate('sheets', { sheetId: 'sheet-launchpad-core' })} className="hover:text-[#111827] dark:hover:text-[#F8FAFC]">
+                  Core DSA Track
                 </button>
               </li>
               <li>
-                <button type="button" onClick={() => navigate('sheets', { sheetId: 'sheet-blind-75' })} className="hover:text-[#111827] dark:hover:text-[#F8FAFC]">
-                  Blind 75
+                <button type="button" onClick={() => navigate('sheets', { sheetId: 'sheet-launchpad-interview' })} className="hover:text-[#111827] dark:hover:text-[#F8FAFC]">
+                  Interview Essentials
                 </button>
               </li>
               <li>
-                <button type="button" onClick={() => navigate('practice')} className="hover:text-[#111827] dark:hover:text-[#F8FAFC]">
-                  Company-wise Practice
+                <button type="button" onClick={() => navigate('learn')} className="hover:text-[#111827] dark:hover:text-[#F8FAFC]">
+                  Learning Library
                 </button>
               </li>
             </ul>

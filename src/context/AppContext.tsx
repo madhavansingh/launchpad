@@ -17,6 +17,7 @@ export type AppView =
   | 'landing'
   | 'auth'
   | 'dashboard'
+  | 'learn'
   | 'sheets'
   | 'problem'
   | 'roadmaps'
@@ -96,9 +97,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const [view, setView] = useState<AppView>('landing');
   const [authMode, setAuthMode] = useState<'login' | 'register' | 'forgot'>('login');
-  const [activeSheetId, setActiveSheetId] = useState<string>('sheet-striver-a2z');
-  const [activeProblemSlug, setActiveProblemSlug] = useState<string>('two-sum');
-  const [activeRoadmapId, setActiveRoadmapId] = useState<string>('rm-complete-dsa');
+  const [activeSheetId, setActiveSheetId] = useState<string>('sheet-launchpad-core');
+  const [activeProblemSlug, setActiveProblemSlug] = useState<string>('pair-sum-indices');
+  const [activeRoadmapId, setActiveRoadmapId] = useState<string>('rm-launchpad-dsa');
 
   const [session, setSession] = useState<AuthSessionUser | null>(null);
   const [authLoading, setAuthLoading] = useState<boolean>(true);

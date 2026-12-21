@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  BookOpen,
   Briefcase,
   Code2,
   Compass,
@@ -21,6 +22,7 @@ const VIEW_LABELS: Record<AppView, string> = {
   landing: 'Home',
   auth: 'Account',
   dashboard: 'Dashboard',
+  learn: 'Learning Library',
   sheets: 'DSA Sheets',
   problem: 'Problem Studio',
   roadmaps: 'Roadmaps',
@@ -48,6 +50,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const navItems: Array<{ id: AppView; label: string; icon: React.ReactNode }> = [
     { id: 'dashboard', label: 'Dashboard', icon: <LayoutDashboard className="w-4 h-4" /> },
+    { id: 'learn', label: 'Learning Library', icon: <BookOpen className="w-4 h-4" /> },
     { id: 'sheets', label: 'DSA Sheets', icon: <ListChecks className="w-4 h-4" /> },
     { id: 'roadmaps', label: 'Roadmaps', icon: <Compass className="w-4 h-4" /> },
     { id: 'practice', label: 'Practice', icon: <Code2 className="w-4 h-4" /> },

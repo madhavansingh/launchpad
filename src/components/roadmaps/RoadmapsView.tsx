@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Check, Clock, ExternalLink, Layers } from 'lucide-react';
+import { Check, Clock, Layers } from 'lucide-react';
 import { useApp } from '../../context/AppContext.tsx';
 
 export function RoadmapsView() {
@@ -193,31 +193,16 @@ export function RoadmapsView() {
 
                         {mod.resources.length > 0 && (
                           <div className="pt-2 flex flex-wrap gap-3 text-xs">
-                            {mod.resources.map((res) =>
-                              res.url.startsWith('#') ? (
-                                <button
-                                  key={res.label}
-                                  type="button"
-                                  onClick={() => navigate('sheets', { sheetId: 'sheet-blind-75' })}
-                                  className="inline-flex items-center gap-1 text-[#635BFF] font-medium hover:underline"
-                                >
-                                  <span>{res.label}</span>
-                                </button>
-                              ) : (
-                                <a
-                                  key={res.label}
-                                  href={res.url}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1 text-[#635BFF] font-medium hover:underline"
-                                >
-                                  <span>
-                                    {res.label} ({res.type})
-                                  </span>
-                                  <ExternalLink className="w-3 h-3" />
-                                </a>
-                              )
-                            )}
+                            {mod.resources.map((res) => (
+                              <button
+                                key={res.label}
+                                type="button"
+                                onClick={() => navigate('learn')}
+                                className="inline-flex items-center gap-1 text-[#635BFF] font-medium hover:underline"
+                              >
+                                <span>{res.label}</span>
+                              </button>
+                            ))}
                           </div>
                         )}
                       </div>

@@ -1,0 +1,696 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// ==========================================
+// ENUMS
+// ==========================================
+
+enum UserRole {
+  STUDENT
+  TEACHER
+  ADMIN
+}
+
+enum Difficulty {
+  EASY
+  MEDIUM
+  HARD
+}
+
+enum ContentStatus {
+  DRAFT
+  IN_REVIEW
+  PUBLISHED
+  ARCHIVED
+}
+
+enum ContentOrigin {
+  ORIGINAL_LAUNCHPAD
+  OPEN_LICENSED
+  AI_DRAFT
+}
+
+enum SubjectCategory {
+  DSA
+  LANGUAGES
+  CORE_CS
+  SQL
+  APTITUDE
+  PLACEMENT
+}
+
+enum ProgrammingLanguage {
+  JAVASCRIPT
+  PYTHON
+  CPP
+  JAVA
+}
+
+// ==========================================
+// 1. USER & AUTHENTICATION
+// ==========================================
+
+model User {
+  id              String    @id
+  email           String    @unique
+  name            String
+  role            UserRole  @default(STUDENT)
+  passwordHash    String
+  recoveryKeyHash String
+  isActive        Boolean   @default(true)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  profile               Profile?
+  sessions              Session[]
+  problemProgress       UserProblemProgress[]
+  lessonProgress        UserLessonProgress[]
+  topicProgress         UserTopicProgress[]
+  quizAttempts          UserQuizAttempt[]
+  bookmarks             UserBookmark[]
+  notes                 ProblemNote[]
+  submissions           Submission[]
+  activities            UserLearningActivity[]
+  achievements          UserAchievement[]
+  customSheets          Sheet[]                @relation("SheetOwner")
+  enrollments           BatchEnrollment[]
+  taughtBatches         Batch[]                @relation("BatchTeacher")
+  assignmentSubmissions AssignmentSubmission[]
+  testAttempts          TestAttempt[]
+  contentReviews        ContentReview[]
+
+  @@index([role])
+}
+
+model Profile {
+  userId            String              @id
+  avatarUrl         String              @default("")
+  college           String              @default("")
+  graduationYear    Int                 @default(2027)
+  preferredLanguage ProgrammingLanguage @default(CPP)
+  learningGoals     String              @default("")
+  targetCompanies   String[]
+  dailyGoal         Int                 @default(2)
+  currentStreak     Int                 @default(0)
+  longestStreak     Int                 @default(0)
+  lastActiveDate    String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Session {
+  id        String   @id
+  userId    String
+  tokenHash String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+// ==========================================
+// 2. EDUCATIONAL CONTENT LIBRARY
+// ==========================================
+
+model ContentSource {
+  id                    String   @id
+  name                  String
+  owner                 String
+  url                   String
+  license               String
+  attribution           String
+  redistributionAllowed Boolean  @default(false)
+  modificationAllowed   Boolean  @default(false)
+  createdAt             DateTime @default(now())
+
+  lessons   Lesson[]
+  questions Question[]
+}
+
+model Subject {
+  id             String          @id
+  slug           String          @unique
+  title          String
+  category       SubjectCategory
+  description    String
+  level          String          @default("Beginner")
+  estimatedHours Int             @default(10)
+  status         ContentStatus   @default(DRAFT)
+  version        Int             @default(1)
+  updatedAt      DateTime        @updatedAt
+
+  courses       Course[]
+  modules       Module[]
+  topics        Topic[]
+  questionBanks QuestionBank[]
+}
+
+model Course {
+  id             String        @id
+  subjectId      String
+  title          String
+  description    String
+  prerequisites  String[]
+  estimatedHours Int           @default(10)
+  status         ContentStatus @default(DRAFT)
+
+  subject Subject  @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  modules Module[]
+
+  @@index([subjectId])
+}
+
+model Module {
+  id          String  @id
+  subjectId   String
+  courseId    String?
+  title       String
+  orderIndex  Int
+  description String  @default("")
+
+  subject Subject  @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  course  Course?  @relation(fields: [courseId], references: [id], onDelete: SetNull)
+  topics  Topic[]
+  lessons Lesson[]
+
+  @@index([subjectId, orderIndex])
+}
+
+model Topic {
+  id          String        @id
+  subjectId   String
+  moduleId    String?
+  title       String
+  orderIndex  Int
+  description String        @default("")
+  status      ContentStatus @default(PUBLISHED)
+
+  subject  Subject             @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  module   Module?             @relation(fields: [moduleId], references: [id], onDelete: SetNull)
+  progress UserTopicProgress[]
+
+  @@index([subjectId, orderIndex])
+}
+
+model Lesson {
+  id               String        @id
+  moduleId         String
+  sourceId         String?
+  title            String
+  orderIndex       Int
+  estimatedMinutes Int           @default(15)
+  summary          String
+  content          String
+  keyTakeaways     String[]
+  timeComplexity   String?
+  spaceComplexity  String?
+  origin           ContentOrigin @default(ORIGINAL_LAUNCHPAD)
+  status           ContentStatus @default(DRAFT)
+  version          Int           @default(1)
+  updatedAt        DateTime      @updatedAt
+
+  module    Module               @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  source    ContentSource?       @relation(fields: [sourceId], references: [id], onDelete: SetNull)
+  examples  CodeExample[]
+  resources LearningResource[]
+  versions  ContentVersion[]
+  reviews   ContentReview[]
+  progress  UserLessonProgress[]
+
+  @@index([moduleId, orderIndex])
+  @@index([status])
+}
+
+model CodeExample {
+  id       String @id
+  lessonId String
+  language String
+  label    String
+  code     String
+
+  lesson Lesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  @@index([lessonId])
+}
+
+model LearningResource {
+  id       String @id
+  lessonId String
+  label    String
+  type     String
+  path     String
+
+  lesson Lesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  @@index([lessonId])
+}
+
+model ContentVersion {
+  id        String   @id
+  lessonId  String
+  version   Int
+  content   String
+  createdAt DateTime @default(now())
+
+  lesson Lesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  @@unique([lessonId, version])
+}
+
+model ContentReview {
+  id         String        @id
+  lessonId   String
+  reviewerId String
+  status     ContentStatus
+  notes      String        @default("")
+  reviewedAt DateTime      @default(now())
+
+  lesson   Lesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  reviewer User   @relation(fields: [reviewerId], references: [id], onDelete: Cascade)
+
+  @@index([lessonId])
+}
+
+// ==========================================
+// 3. DSA SHEETS & PROBLEMS
+// ==========================================
+
+model Sheet {
+  id             String   @id
+  slug           String   @unique
+  title          String
+  description    String
+  category       String   @default("Official")
+  ownerId        String?
+  estimatedHours Int      @default(40)
+  featured       Boolean  @default(false)
+  createdAt      DateTime @default(now())
+
+  owner    User?          @relation("SheetOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  topics   SheetTopic[]
+  mappings ProblemTopic[]
+
+  @@index([ownerId])
+}
+
+model SheetTopic {
+  id          String @id
+  sheetId     String
+  title       String
+  orderIndex  Int
+  description String @default("")
+
+  sheet    Sheet          @relation(fields: [sheetId], references: [id], onDelete: Cascade)
+  mappings ProblemTopic[]
+
+  @@index([sheetId, orderIndex])
+}
+
+model Problem {
+  id                String     @id
+  slug              String     @unique
+  title             String
+  difficulty        Difficulty
+  platform          String     @default("Launchpad")
+  topicTags         String[]
+  companies         String[]
+  statement         String
+  constraints       String[]
+  hints             String[]
+  starterCode       Json
+  defaultStdin      String     @default("")
+  editorialMarkdown String     @default("")
+  timeComplexity    String     @default("")
+  spaceComplexity   String     @default("")
+
+  examples      ProblemExample[]
+  testCases     TestCase[]
+  sheetMappings ProblemTopic[]
+  progress      UserProblemProgress[]
+  submissions   Submission[]
+  bookmarks     UserBookmark[]
+  notes         ProblemNote[]
+
+  @@index([difficulty])
+}
+
+model ProblemTopic {
+  problemId  String
+  sheetId    String
+  topicId    String
+  orderIndex Int
+
+  problem Problem    @relation(fields: [problemId], references: [id], onDelete: Cascade)
+  sheet   Sheet      @relation(fields: [sheetId], references: [id], onDelete: Cascade)
+  topic   SheetTopic @relation(fields: [topicId], references: [id], onDelete: Cascade)
+
+  @@id([problemId, sheetId, topicId])
+}
+
+model ProblemExample {
+  id          String  @id
+  problemId   String
+  input       String
+  output      String
+  explanation String?
+
+  problem Problem @relation(fields: [problemId], references: [id], onDelete: Cascade)
+
+  @@index([problemId])
+}
+
+model TestCase {
+  id             String  @id
+  problemId      String
+  input          String
+  expectedOutput String
+  isHidden       Boolean @default(true)
+
+  problem Problem @relation(fields: [problemId], references: [id], onDelete: Cascade)
+
+  @@index([problemId, isHidden])
+}
+
+model Submission {
+  id        String              @id
+  userId    String
+  problemId String
+  language  ProgrammingLanguage
+  code      String
+  status    String
+  runtimeMs Int?
+  createdAt DateTime            @default(now())
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  problem Problem @relation(fields: [problemId], references: [id], onDelete: Cascade)
+
+  @@index([userId, problemId])
+}
+
+model ProblemNote {
+  userId    String
+  problemId String
+  content   String
+  updatedAt DateTime @updatedAt
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  problem Problem @relation(fields: [problemId], references: [id], onDelete: Cascade)
+
+  @@id([userId, problemId])
+}
+
+// ==========================================
+// 4. ASSESSMENTS & QUESTION BANKS (FOUNDATION)
+// ==========================================
+
+model QuestionBank {
+  id          String  @id
+  subjectId   String
+  title       String
+  description String  @default("")
+
+  subject   Subject    @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  questions Question[]
+
+  @@index([subjectId])
+}
+
+model Question {
+  id           String        @id
+  bankId       String
+  sourceId     String?
+  topic        String
+  difficulty   Difficulty
+  questionType String        @default("MCQ")
+  prompt       String
+  answer       String
+  explanation  String        @default("")
+  origin       ContentOrigin @default(ORIGINAL_LAUNCHPAD)
+  status       ContentStatus @default(PUBLISHED)
+
+  bank          QuestionBank     @relation(fields: [bankId], references: [id], onDelete: Cascade)
+  source        ContentSource?   @relation(fields: [sourceId], references: [id], onDelete: SetNull)
+  options       QuestionOption[]
+  attempts      UserQuizAttempt[]
+  testQuestions TestQuestion[]
+  testAnswers   TestAnswer[]
+
+  @@index([bankId, difficulty])
+  @@index([status])
+}
+
+model QuestionOption {
+  id         String  @id
+  questionId String
+  text       String
+  isCorrect  Boolean @default(false)
+
+  question Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@index([questionId])
+}
+
+model TestTemplate {
+  id              String        @id
+  title           String
+  durationMinutes Int
+  negativeMarking Float         @default(0)
+  status          ContentStatus @default(DRAFT)
+  createdAt       DateTime      @default(now())
+
+  sections TestSection[]
+  attempts TestAttempt[]
+}
+
+model TestSection {
+  id         String @id
+  templateId String
+  title      String
+  orderIndex Int
+
+  template  TestTemplate   @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  questions TestQuestion[]
+
+  @@index([templateId])
+}
+
+model TestQuestion {
+  sectionId  String
+  questionId String
+  marks      Float  @default(1)
+
+  section  TestSection @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  question Question    @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@id([sectionId, questionId])
+}
+
+model TestAttempt {
+  id          String    @id
+  templateId  String
+  userId      String
+  startedAt   DateTime  @default(now())
+  submittedAt DateTime?
+  status      String    @default("IN_PROGRESS")
+
+  template TestTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  user     User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  answers  TestAnswer[]
+  result   TestResult?
+
+  @@index([userId, templateId])
+}
+
+model TestAnswer {
+  attemptId      String
+  questionId     String
+  selectedOption String?
+  isCorrect      Boolean?
+
+  attempt  TestAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  question Question    @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@id([attemptId, questionId])
+}
+
+model TestResult {
+  id         String   @id
+  attemptId  String   @unique
+  score      Float
+  maxScore   Float
+  accuracy   Float
+  computedAt DateTime @default(now())
+
+  attempt TestAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+}
+
+// ==========================================
+// 5. STUDENT PROGRESS & ANALYTICS
+// ==========================================
+
+model UserProblemProgress {
+  userId       String
+  problemId    String
+  solved       Boolean             @default(false)
+  attempts     Int                 @default(0)
+  lastLanguage ProgrammingLanguage @default(CPP)
+  lastCode     String?
+  solvedAt     DateTime?
+  updatedAt    DateTime            @updatedAt
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  problem Problem @relation(fields: [problemId], references: [id], onDelete: Cascade)
+
+  @@id([userId, problemId])
+}
+
+model UserLessonProgress {
+  userId      String
+  lessonId    String
+  completed   Boolean   @default(false)
+  completedAt DateTime?
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lesson Lesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  @@id([userId, lessonId])
+}
+
+model UserTopicProgress {
+  userId      String
+  topicId     String
+  completed   Boolean   @default(false)
+  updatedAt   DateTime  @updatedAt
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  topic Topic @relation(fields: [topicId], references: [id], onDelete: Cascade)
+
+  @@id([userId, topicId])
+}
+
+model UserQuizAttempt {
+  id            String   @id
+  userId        String
+  questionId    String
+  selectedIndex Int
+  correct       Boolean
+  attemptedAt   DateTime @default(now())
+
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  question Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@index([userId, questionId])
+}
+
+model UserBookmark {
+  userId    String
+  problemId String
+  createdAt DateTime @default(now())
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  problem Problem @relation(fields: [problemId], references: [id], onDelete: Cascade)
+
+  @@id([userId, problemId])
+}
+
+model UserLearningActivity {
+  id      String @id
+  userId  String
+  date    String
+  count   Int    @default(0)
+  actions Json   @default("[]")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, date])
+}
+
+model UserAchievement {
+  id          String   @id
+  userId      String
+  code        String
+  title       String
+  description String
+  unlockedAt  DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, code])
+}
+
+// ==========================================
+// 6. CLASSROOM & BATCH FOUNDATION
+// ==========================================
+
+model Batch {
+  id        String   @id
+  name      String
+  teacherId String?
+  year      Int
+  createdAt DateTime @default(now())
+
+  teacher       User?             @relation("BatchTeacher", fields: [teacherId], references: [id], onDelete: SetNull)
+  enrollments   BatchEnrollment[]
+  assignments   Assignment[]
+  announcements Announcement[]
+}
+
+model BatchEnrollment {
+  batchId  String
+  userId   String
+  joinedAt DateTime @default(now())
+
+  batch Batch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([batchId, userId])
+}
+
+model Assignment {
+  id          String    @id
+  batchId     String
+  title       String
+  description String    @default("")
+  dueAt       DateTime?
+  createdAt   DateTime  @default(now())
+
+  batch       Batch                  @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  submissions AssignmentSubmission[]
+
+  @@index([batchId])
+}
+
+model AssignmentSubmission {
+  id           String   @id
+  assignmentId String
+  userId       String
+  status       String   @default("SUBMITTED")
+  submittedAt  DateTime @default(now())
+
+  assignment Assignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([assignmentId, userId])
+}
+
+model Announcement {
+  id        String   @id
+  batchId   String?
+  title     String
+  body      String
+  createdAt DateTime @default(now())
+
+  batch Batch? @relation(fields: [batchId], references: [id], onDelete: Cascade)
+
+  @@index([batchId])
+}

@@ -4,7 +4,6 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
-  ExternalLink,
   FileText,
   FolderPlus,
   Plus,
@@ -156,7 +155,7 @@ export function SheetsView() {
     try {
       await apiFetch(`/api/sheets/custom/${sheetId}`, { method: 'DELETE' });
       await refreshAll();
-      navigate('sheets', { sheetId: 'sheet-striver-a2z' });
+      navigate('sheets', { sheetId: 'sheet-launchpad-core' });
       showToast('Custom sheet deleted.', 'info');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Unable to delete sheet.', 'error');
@@ -494,51 +493,23 @@ export function SheetsView() {
                                   </td>
                                   <td className="py-3 px-4 hidden md:table-cell">
                                     <div className="flex items-center gap-3 text-xs">
-                                      {prob.resources.isVerifiedProblemUrl ? (
-                                        <a
-                                          href={prob.resources.problemUrl}
-                                          target="_blank"
-                                          rel="noopener noreferrer"
-                                          className="inline-flex items-center gap-1 text-[#635BFF] hover:underline"
-                                        >
-                                          <span>{prob.platform}</span>
-                                          <ExternalLink className="w-3 h-3" />
-                                        </a>
-                                      ) : (
-                                        <span className="text-[#64748B] dark:text-[#94A3B8]">
-                                          {prob.platform} (Placeholder URL)
-                                        </span>
-                                      )}
+                                      <button
+                                        type="button"
+                                        onClick={() => navigate('problem', { problemSlug: prob.slug })}
+                                        className="inline-flex items-center gap-1 text-[#635BFF] font-medium hover:underline"
+                                      >
+                                        <span>Solve in Studio</span>
+                                      </button>
 
                                       <button
                                         type="button"
                                         onClick={() => navigate('problem', { problemSlug: prob.slug })}
-                                        title="Built-in editorial"
+                                        title="Built-in Launchpad editorial"
                                         className="inline-flex items-center gap-1 text-[#64748B] dark:text-[#94A3B8] hover:text-[#111827] dark:hover:text-[#F8FAFC]"
                                       >
                                         <FileText className="w-3.5 h-3.5" />
                                         <span>Editorial</span>
                                       </button>
-
-                                      {prob.resources.isVerifiedVideoUrl ? (
-                                        <a
-                                          href={prob.resources.videoUrl}
-                                          target="_blank"
-                                          rel="noopener noreferrer"
-                                          className="inline-flex items-center gap-1 text-[#635BFF] hover:underline"
-                                        >
-                                          <Video className="w-3.5 h-3.5" />
-                                          <span>Video</span>
-                                        </a>
-                                      ) : (
-                                        <span
-                                          title="Video link not configured yet"
-                                          className="inline-flex items-center gap-1 text-[#94A3B8] dark:text-[#64748B]"
-                                        >
-                                          <Video className="w-3.5 h-3.5" />
-                                          <span>Video placeholder</span>
-                                        </span>
-                                      )}
                                     </div>
                                   </td>
                                   <td className="py-3 px-4 text-right whitespace-nowrap">

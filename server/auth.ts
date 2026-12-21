@@ -1,11 +1,55 @@
 import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
 import type { NextFunction, Request, Response } from 'express';
 import { getStore, sanitizeUser, saveStore, type StoredUser } from './store.ts';
 import type { User } from '../src/types/launchpad.ts';
 
 const SESSION_COOKIE_NAME = 'launchpad_session';
 const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 14; // 14 days
-const RUNTIME_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
+const IS_PROD = process.env.NODE_ENV === 'production';
+
+function resolveSessionSecret(): string {
+  const fromEnv = (process.env.SESSION_SECRET || '').trim();
+  if (fromEnv.length >= 16) return fromEnv;
+  if (IS_PROD) {
+    throw new Error('CONFIGURATION ERROR: SESSION_SECRET environment variable (min 16 chars) is required in production.');
+  }
+  const secretFile = path.resolve(process.cwd(), 'data', '.session-secret');
+  try {
+    if (fs.existsSync(secretFile)) {
+      const saved = fs.readFileSync(secretFile, 'utf-8').trim();
+      if (saved.length >= 32) return saved;
+    }
+    fs.mkdirSync(path.dirname(secretFile), { recursive: true });
+    const generated = crypto.randomBytes(32).toString('hex');
+    fs.writeFileSync(secretFile, generated, { encoding: 'utf-8', mode: 0o600 });
+    return generated;
+  } catch {
+    return crypto.createHash('sha256').update(process.cwd()).digest('hex');
+  }
+}
+
+const RUNTIME_SECRET = resolveSessionSecret();
+
+// Simple sliding-window in-memory rate limiter for auth & code execution endpoints
+const rateBuckets = new Map<string, number[]>();
+
+export function createRateLimiter(name: string, maxRequests: number, windowMs: number) {
+  return (req: Request, res: Response, next: NextFunction): void => {
+    const ip = (req.ip || req.socket.remoteAddress || 'unknown').toString();
+    const key = `${name}:${ip}`;
+    const now = Date.now();
+    const recent = (rateBuckets.get(key) || []).filter((ts) => now - ts < windowMs);
+    if (recent.length >= maxRequests) {
+      res.status(429).json({ error: 'Too many requests. Please slow down and try again shortly.' });
+      return;
+    }
+    recent.push(now);
+    rateBuckets.set(key, recent);
+    next();
+  };
+}
 
 export interface AuthenticatedRequest extends Request {
   authUser?: User;
@@ -63,11 +107,14 @@ export function createSession(userId: string, res: Response): string {
   store.sessions.push(session);
   saveStore(store);
 
+  const cookieFlags = IS_PROD
+    ? 'HttpOnly; Secure; SameSite=Lax'
+    : 'HttpOnly; SameSite=Lax';
   res.append(
     'Set-Cookie',
     `${SESSION_COOKIE_NAME}=${encodeURIComponent(rawToken)}; Path=/; Max-Age=${Math.floor(
       SESSION_TTL_MS / 1000
-    )}; HttpOnly; Secure; SameSite=None; Partitioned`
+    )}; ${cookieFlags}`
   );
 
   return rawToken;
@@ -80,9 +127,12 @@ export function clearSessionCookie(res: Response, rawToken?: string): void {
     store.sessions = store.sessions.filter((s) => s.tokenHash !== tokenHash);
     saveStore(store);
   }
+  const cookieFlags = IS_PROD
+    ? 'HttpOnly; Secure; SameSite=Lax'
+    : 'HttpOnly; SameSite=Lax';
   res.append(
     'Set-Cookie',
-    `${SESSION_COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=None; Partitioned`
+    `${SESSION_COOKIE_NAME}=; Path=/; Max-Age=0; ${cookieFlags}`
   );
 }
 
@@ -153,6 +203,18 @@ export function requireAuth(req: AuthenticatedRequest, res: Response, next: Next
   }
   req.authUser = sanitizeUser(resolved.user);
   req.authSessionId = resolved.sessionId;
+  next();
+}
+
+export function requireTeacherOrAdmin(req: AuthenticatedRequest, res: Response, next: NextFunction): void {
+  if (!req.authUser) {
+    res.status(401).json({ error: 'Authentication required.' });
+    return;
+  }
+  if (req.authUser.role !== 'teacher' && req.authUser.role !== 'admin') {
+    res.status(403).json({ error: 'Teacher or administrator privileges required.' });
+    return;
+  }
   next();
 }
 

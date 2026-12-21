@@ -3,6 +3,7 @@ import { AppShell } from './components/layout/AppShell.tsx';
 import { LandingPage } from './components/landing/LandingPage.tsx';
 import { AuthView } from './components/auth/AuthView.tsx';
 import { DashboardView } from './components/dashboard/DashboardView.tsx';
+import { LearnView } from './components/learn/LearnView.tsx';
 import { SheetsView } from './components/sheets/SheetsView.tsx';
 import { ProblemDetailView } from './components/problem/ProblemDetailView.tsx';
 import { RoadmapsView } from './components/roadmaps/RoadmapsView.tsx';
@@ -27,6 +28,7 @@ function LaunchpadRouter() {
   return (
     <AppShell>
       {view === 'dashboard' && <DashboardView />}
+      {view === 'learn' && <LearnView />}
       {view === 'sheets' && <SheetsView />}
       {view === 'problem' && <ProblemDetailView />}
       {view === 'roadmaps' && <RoadmapsView />}

@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Plus, ShieldCheck, Trash2, Users } from 'lucide-react';
 import { useApp } from '../../context/AppContext.tsx';
 import { apiFetch } from '../../lib/api.ts';
-import type { AuthSessionUser, Difficulty, Platform } from '../../types/launchpad.ts';
+import type { AuthSessionUser, ContentStatus, Difficulty, Platform, Subject, SubjectCategory } from '../../types/launchpad.ts';
 
 interface AdminAnalytics {
   totalUsers: number;
@@ -14,7 +14,7 @@ interface AdminAnalytics {
     id: string;
     email: string;
     name: string;
-    role: 'student' | 'admin';
+    role: 'student' | 'teacher' | 'admin';
     college: string;
     streak: number;
     solvedCount: number;
@@ -32,10 +32,18 @@ export function AdminView() {
   const [passcode, setPasscode] = useState('');
   const [claiming, setClaiming] = useState(false);
 
-  const [tab, setTab] = useState<'analytics' | 'problems' | 'sheets' | 'roadmaps' | 'users'>(
+  const [tab, setTab] = useState<'analytics' | 'curriculum' | 'problems' | 'sheets' | 'roadmaps' | 'users'>(
     'analytics'
   );
   const [analytics, setAnalytics] = useState<AdminAnalytics | null>(null);
+  const [adminSubjects, setAdminSubjects] = useState<Subject[]>([]);
+  const [newSubjTitle, setNewSubjTitle] = useState('');
+  const [newSubjCategory, setNewSubjCategory] = useState<SubjectCategory>('Core CS');
+  const [newSubjDesc, setNewSubjDesc] = useState('');
+  const [lessonSubjectId, setLessonSubjectId] = useState('');
+  const [lessonTitle, setLessonTitle] = useState('');
+  const [lessonSummary, setLessonSummary] = useState('');
+  const [lessonContent, setLessonContent] = useState('');
 
   // Add problem form
   const [probTitle, setProbTitle] = useState('');
@@ -53,7 +61,7 @@ export function AdminView() {
   const [sheetTitle, setSheetTitle] = useState('');
   const [sheetDesc, setSheetDesc] = useState('');
   const [sheetHours, setSheetHours] = useState(40);
-  const [topicSheetId, setTopicSheetId] = useState('sheet-striver-a2z');
+  const [topicSheetId, setTopicSheetId] = useState('sheet-launchpad-core');
   const [topicTitle, setTopicTitle] = useState('');
 
   // Add roadmap form
@@ -74,6 +82,15 @@ export function AdminView() {
     try {
       const data = await apiFetch<AdminAnalytics>('/api/admin/analytics');
       setAnalytics(data);
+    } catch {
+      // handled by RBAC gate
+    }
+    try {
+      const curr = await apiFetch<{ subjects: Subject[] }>('/api/admin/curriculum');
+      setAdminSubjects(curr.subjects);
+      if (curr.subjects.length > 0 && !lessonSubjectId) {
+        setLessonSubjectId(curr.subjects[0].id);
+      }
     } catch {
       // handled by RBAC gate
     }
@@ -273,7 +290,7 @@ export function AdminView() {
         </div>
 
         <div className="flex flex-wrap gap-1 p-1 rounded-lg bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B]">
-          {(['analytics', 'problems', 'sheets', 'roadmaps', 'users'] as const).map((t) => (
+          {(['analytics', 'curriculum', 'problems', 'sheets', 'roadmaps', 'users'] as const).map((t) => (
             <button
               key={t}
               type="button"
@@ -307,6 +324,199 @@ export function AdminView() {
               <div className="font-display text-2xl font-bold mt-1.5 tabular-nums">{card.val}</div>
             </div>
           ))}
+        </div>
+      )}
+
+      {tab === 'curriculum' && (
+        <div className="grid lg:grid-cols-12 gap-6 items-start">
+          <div className="lg:col-span-5 space-y-4">
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                try {
+                  await apiFetch('/api/admin/curriculum/subjects', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                      title: newSubjTitle,
+                      category: newSubjCategory,
+                      description: newSubjDesc,
+                      status: 'DRAFT',
+                    }),
+                  });
+                  setNewSubjTitle('');
+                  setNewSubjDesc('');
+                  await loadAnalytics();
+                  showToast('Subject created as DRAFT.', 'success');
+                } catch (err) {
+                  showToast(err instanceof Error ? err.message : 'Failed to create subject.', 'error');
+                }
+              }}
+              className="p-5 rounded-xl bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B] space-y-3"
+            >
+              <h3 className="font-display text-sm font-bold">Add Subject (Draft)</h3>
+              <input
+                required
+                value={newSubjTitle}
+                onChange={(e) => setNewSubjTitle(e.target.value)}
+                placeholder="Subject title"
+                className="w-full px-3 py-2 rounded-lg border border-[#E2E8F0] dark:border-[#1E293B] bg-[#F8FAFC] dark:bg-[#0B0F19] text-xs"
+              />
+              <select
+                value={newSubjCategory}
+                onChange={(e) => setNewSubjCategory(e.target.value as SubjectCategory)}
+                className="w-full px-3 py-2 rounded-lg border border-[#E2E8F0] dark:border-[#1E293B] bg-[#F8FAFC] dark:bg-[#0B0F19] text-xs"
+              >
+                {(['DSA', 'Languages', 'Core CS', 'SQL', 'Aptitude', 'Placement'] as const).map((c) => (
+                  <option key={c} value={c}>{c}</option>
+                ))}
+              </select>
+              <textarea
+                required
+                rows={2}
+                value={newSubjDesc}
+                onChange={(e) => setNewSubjDesc(e.target.value)}
+                placeholder="Subject description"
+                className="w-full px-3 py-2 rounded-lg border border-[#E2E8F0] dark:border-[#1E293B] bg-[#F8FAFC] dark:bg-[#0B0F19] text-xs"
+              />
+              <button
+                type="submit"
+                className="w-full py-2 rounded-lg bg-[#635BFF] text-white text-xs font-semibold"
+              >
+                Create Subject
+              </button>
+            </form>
+
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                try {
+                  await apiFetch('/api/admin/curriculum/lessons', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                      subjectId: lessonSubjectId,
+                      title: lessonTitle,
+                      summary: lessonSummary,
+                      content: lessonContent,
+                      status: 'DRAFT',
+                    }),
+                  });
+                  setLessonTitle('');
+                  setLessonSummary('');
+                  setLessonContent('');
+                  await loadAnalytics();
+                  showToast('Lesson added as DRAFT.', 'success');
+                } catch (err) {
+                  showToast(err instanceof Error ? err.message : 'Failed to create lesson.', 'error');
+                }
+              }}
+              className="p-5 rounded-xl bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B] space-y-3"
+            >
+              <h3 className="font-display text-sm font-bold">Add Lesson (Draft)</h3>
+              <select
+                value={lessonSubjectId}
+                onChange={(e) => setLessonSubjectId(e.target.value)}
+                className="w-full px-3 py-2 rounded-lg border border-[#E2E8F0] dark:border-[#1E293B] bg-[#F8FAFC] dark:bg-[#0B0F19] text-xs"
+              >
+                {adminSubjects.map((s) => (
+                  <option key={s.id} value={s.id}>{s.title}</option>
+                ))}
+              </select>
+              <input
+                required
+                value={lessonTitle}
+                onChange={(e) => setLessonTitle(e.target.value)}
+                placeholder="Lesson title"
+                className="w-full px-3 py-2 rounded-lg border border-[#E2E8F0] dark:border-[#1E293B] bg-[#F8FAFC] dark:bg-[#0B0F19] text-xs"
+              />
+              <input
+                required
+                value={lessonSummary}
+                onChange={(e) => setLessonSummary(e.target.value)}
+                placeholder="Short summary"
+                className="w-full px-3 py-2 rounded-lg border border-[#E2E8F0] dark:border-[#1E293B] bg-[#F8FAFC] dark:bg-[#0B0F19] text-xs"
+              />
+              <textarea
+                required
+                rows={4}
+                value={lessonContent}
+                onChange={(e) => setLessonContent(e.target.value)}
+                placeholder="Original lesson content..."
+                className="w-full px-3 py-2 rounded-lg border border-[#E2E8F0] dark:border-[#1E293B] bg-[#F8FAFC] dark:bg-[#0B0F19] text-xs"
+              />
+              <button
+                type="submit"
+                className="w-full py-2 rounded-lg bg-[#635BFF] text-white text-xs font-semibold"
+              >
+                Add Lesson
+              </button>
+            </form>
+          </div>
+
+          <div className="lg:col-span-7 space-y-3">
+            {adminSubjects.map((s) => (
+              <div
+                key={s.id}
+                className="p-4 rounded-xl bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B] space-y-3"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-semibold text-[#635BFF]">
+                      {s.category} · v{s.version} · {s.status}
+                    </div>
+                    <div className="font-display font-bold text-sm">{s.title}</div>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <select
+                      value={s.status}
+                      onChange={async (e) => {
+                        const next = e.target.value as ContentStatus;
+                        await apiFetch(`/api/admin/curriculum/subjects/${s.id}/status`, {
+                          method: 'PATCH',
+                          body: JSON.stringify({ status: next }),
+                        });
+                        await loadAnalytics();
+                        showToast(`Subject set to ${next}.`, 'success');
+                      }}
+                      className="px-2 py-1 rounded-md border border-[#E2E8F0] dark:border-[#1E293B] bg-[#F8FAFC] dark:bg-[#0B0F19] text-xs font-medium"
+                    >
+                      <option value="DRAFT">DRAFT</option>
+                      <option value="IN_REVIEW">IN_REVIEW</option>
+                      <option value="PUBLISHED">PUBLISHED</option>
+                      <option value="ARCHIVED">ARCHIVED</option>
+                    </select>
+                  </div>
+                </div>
+                <div className="space-y-1.5">
+                  {s.modules.flatMap((m) => m.lessons).map((les) => (
+                    <div
+                      key={les.id}
+                      className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#F8FAFC] dark:bg-[#0B0F19] text-xs"
+                    >
+                      <span className="truncate">
+                        {les.title}{' '}
+                        <span className="text-[#64748B]">(v{les.version} · {les.status})</span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const next: ContentStatus = les.status === 'PUBLISHED' ? 'DRAFT' : 'PUBLISHED';
+                          await apiFetch(`/api/admin/curriculum/lessons/${les.id}/status`, {
+                            method: 'PATCH',
+                            body: JSON.stringify({ status: next }),
+                          });
+                          await loadAnalytics();
+                          showToast(`Lesson set to ${next}.`, 'success');
+                        }}
+                        className="text-[#635BFF] font-medium hover:underline shrink-0"
+                      >
+                        {les.status === 'PUBLISHED' ? 'Unpublish' : 'Publish'}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 

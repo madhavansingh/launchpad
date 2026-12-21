@@ -1,10 +1,13 @@
 import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
 import express, { type Router } from 'express';
 import { z } from 'zod';
 import {
   attachOptionalAuth,
   type AuthenticatedRequest,
   clearSessionCookie,
+  createRateLimiter,
   createSession,
   extractTokenFromRequest,
   hashSecret,
@@ -254,7 +257,10 @@ export function createApiRouter(): Router {
   });
 
   // --- AUTH ---
-  router.post('/auth/register', (req, res) => {
+  const authLimiter = createRateLimiter('auth', 20, 60_000);
+  const executeLimiter = createRateLimiter('execute', 15, 60_000);
+
+  router.post('/auth/register', authLimiter, (req, res) => {
     const parsed = registerSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid registration data.' });
@@ -310,7 +316,7 @@ export function createApiRouter(): Router {
     });
   });
 
-  router.post('/auth/login', (req, res) => {
+  router.post('/auth/login', authLimiter, (req, res) => {
     const parsed = loginSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'Please enter a valid email and password.' });
@@ -343,7 +349,7 @@ export function createApiRouter(): Router {
     res.json({ session: buildAuthPayload(req.authUser.id) });
   });
 
-  router.post('/auth/forgot-password', (req, res) => {
+  router.post('/auth/forgot-password', authLimiter, (req, res) => {
     const parsed = forgotPasswordSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid password reset fields.' });
@@ -393,7 +399,7 @@ export function createApiRouter(): Router {
     });
   });
 
-  router.post('/auth/claim-admin', requireAuth, (req: AuthenticatedRequest, res) => {
+  router.post('/auth/claim-admin', authLimiter, requireAuth, (req: AuthenticatedRequest, res) => {
     const schema = z.object({ passcode: z.string().min(4).max(128) });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) {
@@ -423,6 +429,12 @@ export function createApiRouter(): Router {
     }
 
     if (!store.adminPasscodeHash) {
+      if (process.env.NODE_ENV === 'production') {
+        res.status(403).json({
+          error: 'First-user admin claim is disabled in production. Configure ADMIN_PASSCODE.',
+        });
+        return;
+      }
       store.adminPasscodeHash = hashSecret(parsed.data.passcode);
       user.role = 'admin';
       saveStore(store);
@@ -962,8 +974,8 @@ export function createApiRouter(): Router {
     res.json({ session: buildAuthPayload(user.id) });
   });
 
-  // --- JUDGE0 CODE EXECUTION PROXY ---
-  router.post('/execute', async (req, res) => {
+  // --- JUDGE0 CODE EXECUTION PROXY (Authenticated + Rate-Limited) ---
+  router.post('/execute', requireAuth, executeLimiter, async (req, res) => {
     const parsed = executeSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'Invalid code execution payload.' });
@@ -1297,7 +1309,7 @@ export function createApiRouter(): Router {
   });
 
   router.patch('/admin/users/:id/role', requireAuth, requireAdmin, (req, res) => {
-    const schema = z.object({ role: z.enum(['student', 'admin']) });
+    const schema = z.object({ role: z.enum(['student', 'teacher', 'admin']) });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'Invalid role.' });
@@ -1312,6 +1324,508 @@ export function createApiRouter(): Router {
     target.role = parsed.data.role;
     saveStore(store);
     res.json({ user: sanitizeUser(target) });
+  });
+
+  // --- LAUNCHPAD INDEPENDENT CURRICULUM LIBRARY ---
+  router.get('/curriculum', attachOptionalAuth, (req: AuthenticatedRequest, res) => {
+    const store = getStore();
+    const publishedSubjects = store.subjects
+      .filter((s) => s.status === 'PUBLISHED')
+      .map((s) => ({
+        ...s,
+        modules: s.modules.map((m) => ({
+          ...m,
+          lessons: m.lessons.filter((l) => l.status === 'PUBLISHED'),
+          quizzes: m.quizzes.filter((q) => q.status === 'PUBLISHED'),
+        })),
+      }));
+
+    const userId = req.authUser?.id;
+    const completedLessons = userId
+      ? store.lessonProgress.filter((lp) => lp.userId === userId && lp.completed).map((lp) => lp.lessonId)
+      : [];
+    const quizAttempts = userId
+      ? store.quizAttempts.filter((qa) => qa.userId === userId)
+      : [];
+
+    res.json({
+      subjects: publishedSubjects,
+      completedLessons,
+      quizAttempts,
+    });
+  });
+
+  router.post('/curriculum/lesson-progress', requireAuth, (req: AuthenticatedRequest, res) => {
+    const schema = z.object({
+      subjectId: z.string().min(1),
+      lessonId: z.string().min(1),
+      completed: z.boolean(),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid lesson progress payload.' });
+      return;
+    }
+
+    const store = getStore();
+    const userId = req.authUser!.id;
+    const existing = store.lessonProgress.find(
+      (lp) => lp.userId === userId && lp.lessonId === parsed.data.lessonId
+    );
+    if (existing) {
+      existing.completed = parsed.data.completed;
+      existing.completedAt = parsed.data.completed ? new Date().toISOString() : null;
+    } else {
+      store.lessonProgress.push({
+        userId,
+        subjectId: parsed.data.subjectId,
+        lessonId: parsed.data.lessonId,
+        completed: parsed.data.completed,
+        completedAt: parsed.data.completed ? new Date().toISOString() : null,
+      });
+    }
+    if (parsed.data.completed) {
+      recordUserActivity(userId, { type: 'roadmap', label: `Completed lesson ${parsed.data.lessonId}` });
+    }
+    saveStore(store);
+
+    const completedLessons = store.lessonProgress
+      .filter((lp) => lp.userId === userId && lp.completed)
+      .map((lp) => lp.lessonId);
+    res.json({ ok: true, completedLessons });
+  });
+
+  router.post('/curriculum/quiz-attempt', requireAuth, (req: AuthenticatedRequest, res) => {
+    const schema = z.object({
+      subjectId: z.string().min(1),
+      quizId: z.string().min(1),
+      selectedIndex: z.number().int().min(0).max(10),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid quiz attempt payload.' });
+      return;
+    }
+
+    const store = getStore();
+    const subject = store.subjects.find((s) => s.id === parsed.data.subjectId);
+    const quiz = subject?.modules.flatMap((m) => m.quizzes).find((q) => q.id === parsed.data.quizId);
+    if (!quiz) {
+      res.status(404).json({ error: 'Quiz question not found.' });
+      return;
+    }
+
+    const correct = quiz.correctIndex === parsed.data.selectedIndex;
+    const userId = req.authUser!.id;
+    const existing = store.quizAttempts.find(
+      (qa) => qa.userId === userId && qa.quizId === parsed.data.quizId
+    );
+    const attempt = {
+      userId,
+      subjectId: parsed.data.subjectId,
+      quizId: parsed.data.quizId,
+      selectedIndex: parsed.data.selectedIndex,
+      correct,
+      attemptedAt: new Date().toISOString(),
+    };
+    if (existing) {
+      Object.assign(existing, attempt);
+    } else {
+      store.quizAttempts.push(attempt);
+    }
+    saveStore(store);
+
+    res.json({
+      ok: true,
+      correct,
+      correctIndex: quiz.correctIndex,
+      explanation: quiz.explanation,
+      attempt,
+    });
+  });
+
+  // --- ADMIN CURRICULUM MANAGEMENT ---
+  router.get('/admin/curriculum', requireAuth, requireAdmin, (_req, res) => {
+    const store = getStore();
+    res.json({ subjects: store.subjects });
+  });
+
+  router.post('/admin/curriculum/subjects', requireAuth, requireAdmin, (req, res) => {
+    const schema = z.object({
+      title: z.string().min(2).max(120),
+      category: z.enum(['DSA', 'Languages', 'Core CS', 'SQL', 'Aptitude', 'Placement']),
+      description: z.string().min(5).max(600),
+      level: z.enum(['Beginner', 'Intermediate', 'Advanced']).default('Beginner'),
+      estimatedHours: z.number().int().min(1).max(400).default(10),
+      status: z.enum(['DRAFT', 'IN_REVIEW', 'PUBLISHED', 'ARCHIVED']).default('DRAFT'),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid subject payload.' });
+      return;
+    }
+    const store = getStore();
+    const id = `subj-${crypto.randomUUID().slice(0, 8)}`;
+    const slug = parsed.data.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    const now = new Date().toISOString();
+    const subject = {
+      id,
+      slug: slug || id,
+      title: parsed.data.title,
+      category: parsed.data.category,
+      description: parsed.data.description,
+      level: parsed.data.level,
+      estimatedHours: parsed.data.estimatedHours,
+      status: parsed.data.status,
+      version: 1,
+      updatedAt: now,
+      modules: [
+        {
+          id: `mod-${crypto.randomUUID().slice(0, 8)}`,
+          subjectId: id,
+          title: 'Core Module',
+          orderIndex: 1,
+          description: `Foundational lessons for ${parsed.data.title}.`,
+          lessons: [],
+          quizzes: [],
+        },
+      ],
+    };
+    store.subjects.push(subject);
+    saveStore(store);
+    res.status(201).json({ subject });
+  });
+
+  router.patch('/admin/curriculum/subjects/:id/status', requireAuth, requireAdmin, (req, res) => {
+    const schema = z.object({ status: z.enum(['DRAFT', 'IN_REVIEW', 'PUBLISHED', 'ARCHIVED']) });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid status.' });
+      return;
+    }
+    const store = getStore();
+    const subject = store.subjects.find((s) => s.id === req.params.id);
+    if (!subject) {
+      res.status(404).json({ error: 'Subject not found.' });
+      return;
+    }
+    subject.status = parsed.data.status;
+    subject.version += 1;
+    subject.updatedAt = new Date().toISOString();
+    saveStore(store);
+    res.json({ subject });
+  });
+
+  router.post('/admin/curriculum/lessons', requireAuth, requireAdmin, (req, res) => {
+    const schema = z.object({
+      subjectId: z.string().min(1),
+      moduleId: z.string().optional(),
+      title: z.string().min(2).max(160),
+      summary: z.string().min(2).max(300),
+      content: z.string().min(10).max(10000),
+      estimatedMinutes: z.number().int().min(1).max(240).default(15),
+      status: z.enum(['DRAFT', 'IN_REVIEW', 'PUBLISHED', 'ARCHIVED']).default('DRAFT'),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid lesson payload.' });
+      return;
+    }
+    const store = getStore();
+    const subject = store.subjects.find((s) => s.id === parsed.data.subjectId);
+    if (!subject) {
+      res.status(404).json({ error: 'Subject not found.' });
+      return;
+    }
+    const targetMod =
+      subject.modules.find((m) => m.id === parsed.data.moduleId) || subject.modules[0];
+    if (!targetMod) {
+      res.status(400).json({ error: 'Subject has no modules.' });
+      return;
+    }
+    const lesson = {
+      id: `les-${crypto.randomUUID().slice(0, 8)}`,
+      moduleId: targetMod.id,
+      title: parsed.data.title,
+      orderIndex: targetMod.lessons.length + 1,
+      estimatedMinutes: parsed.data.estimatedMinutes,
+      summary: parsed.data.summary,
+      content: parsed.data.content,
+      keyTakeaways: [],
+      examples: [],
+      status: parsed.data.status,
+      version: 1,
+      updatedAt: new Date().toISOString(),
+    };
+    targetMod.lessons.push(lesson);
+    subject.version += 1;
+    subject.updatedAt = new Date().toISOString();
+    saveStore(store);
+    res.status(201).json({ lesson });
+  });
+
+  router.patch('/admin/curriculum/lessons/:id/status', requireAuth, requireAdmin, (req, res) => {
+    const schema = z.object({ status: z.enum(['DRAFT', 'IN_REVIEW', 'PUBLISHED', 'ARCHIVED']) });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid status.' });
+      return;
+    }
+    const store = getStore();
+    for (const subject of store.subjects) {
+      for (const mod of subject.modules) {
+        const lesson = mod.lessons.find((l) => l.id === req.params.id);
+        if (lesson) {
+          lesson.status = parsed.data.status;
+          lesson.version += 1;
+          lesson.updatedAt = new Date().toISOString();
+          subject.updatedAt = new Date().toISOString();
+          saveStore(store);
+          res.json({ lesson });
+          return;
+        }
+      }
+    }
+    res.status(404).json({ error: 'Lesson not found.' });
+  });
+
+  // --- PHASE 2: NORMALIZED OPEN-LICENSED EDUCATIONAL LIBRARY ---
+  type NormalizedAptItem = {
+    content_id: string;
+    category: string;
+    topic: string;
+    difficulty: string;
+    question: string;
+    solution: string;
+    answer: string;
+    source_name: string;
+    license: string;
+    attribution: string;
+    publication_status: string;
+  };
+  type NormalizedGuideItem = {
+    content_id: string;
+    subject_id: string;
+    title: string;
+    summary: string;
+    content: string;
+    source_name: string;
+    license: string;
+    attribution: string;
+    publication_status: string;
+  };
+
+  let cachedAptBank: NormalizedAptItem[] | null = null;
+  let cachedGuides: NormalizedGuideItem[] | null = null;
+
+  const loadAptBank = (): NormalizedAptItem[] => {
+    if (cachedAptBank) return cachedAptBank;
+    const p = path.resolve(process.cwd(), 'data', 'normalized', 'aptitude-question-bank.json');
+    if (!fs.existsSync(p)) return [];
+    cachedAptBank = JSON.parse(fs.readFileSync(p, 'utf-8')) as NormalizedAptItem[];
+    return cachedAptBank;
+  };
+
+  const loadGuides = (): NormalizedGuideItem[] => {
+    if (cachedGuides) return cachedGuides;
+    const items: NormalizedGuideItem[] = [];
+    for (const rel of [
+      ['data', 'normalized', 'dsa-reference-guides.json'],
+      ['data', 'normalized', 'cs-fundamentals-lessons.json'],
+    ]) {
+      const p = path.resolve(process.cwd(), ...rel);
+      if (fs.existsSync(p)) {
+        const parsed = JSON.parse(fs.readFileSync(p, 'utf-8')) as NormalizedGuideItem[];
+        items.push(...parsed);
+      }
+    }
+    cachedGuides = items;
+    return cachedGuides;
+  };
+
+  router.get('/library/aptitude', (req, res) => {
+    const all = loadAptBank().filter((x) => x.publication_status === 'PUBLISHED');
+    const categories = Array.from(new Set(all.map((x) => x.category))).sort();
+    const category = String(req.query.category || 'All').trim();
+    const difficulty = String(req.query.difficulty || 'All').trim();
+    const q = String(req.query.q || '').trim().toLowerCase();
+    const page = Math.max(1, Number(req.query.page) || 1);
+    const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 12));
+
+    const filtered = all.filter((item) => {
+      if (category !== 'All' && item.category !== category) return false;
+      if (difficulty !== 'All' && item.difficulty !== difficulty) return false;
+      if (q) {
+        const hit =
+          item.question.toLowerCase().includes(q) ||
+          item.topic.toLowerCase().includes(q) ||
+          item.category.toLowerCase().includes(q);
+        if (!hit) return false;
+      }
+      return true;
+    });
+
+    const total = filtered.length;
+    const totalPages = Math.max(1, Math.ceil(total / limit));
+    const safePage = Math.min(page, totalPages);
+    const items = filtered.slice((safePage - 1) * limit, safePage * limit);
+
+    res.json({
+      items,
+      total,
+      page: safePage,
+      limit,
+      totalPages,
+      categories,
+      attribution: 'CSE-Aptitude-Test-Practice-Hub — Copyright (c) 2025 rohanmistry231 (MIT License)',
+    });
+  });
+
+  router.get('/library/guides', (req, res) => {
+    const all = loadGuides().filter((x) => x.publication_status === 'PUBLISHED');
+    const q = String(req.query.q || '').trim().toLowerCase();
+    const subjectId = String(req.query.subjectId || 'All').trim();
+    const page = Math.max(1, Number(req.query.page) || 1);
+    const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 60));
+
+    const filtered = all.filter((item) => {
+      if (subjectId !== 'All' && item.subject_id !== subjectId) return false;
+      if (q) {
+        return item.title.toLowerCase().includes(q) || item.summary.toLowerCase().includes(q);
+      }
+      return true;
+    });
+
+    const total = filtered.length;
+    const totalPages = Math.max(1, Math.ceil(total / limit));
+    const safePage = Math.min(page, totalPages);
+    const items = filtered.slice((safePage - 1) * limit, safePage * limit);
+
+    res.json({
+      items,
+      total,
+      allTotal: all.length,
+      page: safePage,
+      totalPages,
+      subjects: Array.from(new Set(all.map((x) => x.subject_id))).sort(),
+    });
+  });
+
+  router.get('/library/report', (_req, res) => {
+    const p = path.resolve(process.cwd(), 'data', 'import-reports', 'phase2d-subject-content-audit.json');
+    const fallback = path.resolve(process.cwd(), 'data', 'import-reports', 'phase2-validation-report.json');
+    const target = fs.existsSync(p) ? p : fallback;
+    if (!fs.existsSync(target)) {
+      res.status(404).json({ error: 'Validation report not found.' });
+      return;
+    }
+    res.json(JSON.parse(fs.readFileSync(target, 'utf-8')));
+  });
+
+  // --- PHASE 2D: STRUCTURED TOPIC CATALOG & SERVER-GRADED QUESTION BANK ---
+  type NormalizedTopicItem = {
+    topic_id: string;
+    subject_id: string;
+    title: string;
+    order_index: number;
+    description: string;
+    linked_guide_ids: string[];
+    publication_status: string;
+  };
+  type NormalizedQuestionItem = {
+    content_id: string;
+    subject_id: string;
+    topic: string;
+    difficulty: string;
+    question_type: string;
+    question: string;
+    options: string[];
+    correct_index: number;
+    answer: string;
+    explanation: string;
+    origin: string;
+    verification_status: string;
+    publication_status: string;
+  };
+
+  let cachedTopics: NormalizedTopicItem[] | null = null;
+  let cachedQuestions: NormalizedQuestionItem[] | null = null;
+
+  const loadTopicCatalog = (): NormalizedTopicItem[] => {
+    if (cachedTopics) return cachedTopics;
+    const p = path.resolve(process.cwd(), 'data', 'normalized', 'subject-topic-catalog.json');
+    if (!fs.existsSync(p)) return [];
+    cachedTopics = JSON.parse(fs.readFileSync(p, 'utf-8')) as NormalizedTopicItem[];
+    return cachedTopics;
+  };
+
+  const loadQuestionBank = (): NormalizedQuestionItem[] => {
+    if (cachedQuestions) return cachedQuestions;
+    const p = path.resolve(process.cwd(), 'data', 'normalized', 'launchpad-question-bank.json');
+    if (!fs.existsSync(p)) return [];
+    cachedQuestions = JSON.parse(fs.readFileSync(p, 'utf-8')) as NormalizedQuestionItem[];
+    return cachedQuestions;
+  };
+
+  router.get('/library/topics', (req, res) => {
+    const all = loadTopicCatalog().filter((t) => t.publication_status === 'PUBLISHED');
+    const subjectId = String(req.query.subjectId || 'All').trim();
+    const items = subjectId === 'All' ? all : all.filter((t) => t.subject_id === subjectId);
+    res.json({
+      items,
+      total: items.length,
+      allTotal: all.length,
+      subjects: Array.from(new Set(all.map((t) => t.subject_id))).sort(),
+    });
+  });
+
+  router.get('/library/questions', (req, res) => {
+    const all = loadQuestionBank().filter((q) => q.publication_status === 'PUBLISHED');
+    const subjectId = String(req.query.subjectId || 'All').trim();
+    const difficulty = String(req.query.difficulty || 'All').trim();
+    const q = String(req.query.q || '').trim().toLowerCase();
+
+    const filtered = all.filter((item) => {
+      if (subjectId !== 'All' && item.subject_id !== subjectId) return false;
+      if (difficulty !== 'All' && item.difficulty !== difficulty) return false;
+      if (q && !item.question.toLowerCase().includes(q) && !item.topic.toLowerCase().includes(q)) {
+        return false;
+      }
+      return true;
+    });
+
+    // Protect answer keys server-side until submitted via POST /api/library/questions/check
+    const sanitized = filtered.map(({ correct_index: _c, answer: _a, explanation: _e, ...pub }) => pub);
+    res.json({
+      items: sanitized,
+      total: sanitized.length,
+      allTotal: all.length,
+      subjects: Array.from(new Set(all.map((item) => item.subject_id))).sort(),
+    });
+  });
+
+  router.post('/library/questions/check', (req, res) => {
+    const schema = z.object({
+      contentId: z.string().min(1),
+      selectedIndex: z.number().int().min(0).max(10),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid answer payload.' });
+      return;
+    }
+    const item = loadQuestionBank().find((x) => x.content_id === parsed.data.contentId);
+    if (!item) {
+      res.status(404).json({ error: 'Question not found.' });
+      return;
+    }
+    const correct = item.correct_index === parsed.data.selectedIndex;
+    res.json({
+      correct,
+      correctIndex: item.correct_index,
+      answer: item.answer,
+      explanation: item.explanation,
+    });
   });
 
   return router;

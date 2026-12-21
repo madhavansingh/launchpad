@@ -5,7 +5,6 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
-  ExternalLink,
   Lightbulb,
   Play,
   RotateCcw,
@@ -368,44 +367,13 @@ export function ProblemDetailView() {
                   </p>
                 </div>
 
-                <div className="pt-4 border-t border-[#E2E8F0] dark:border-[#1E293B] space-y-2.5 text-xs">
+                <div className="pt-4 border-t border-[#E2E8F0] dark:border-[#1E293B] space-y-2 text-xs">
                   <div className="font-semibold text-[#64748B] dark:text-[#94A3B8]">
-                    External Learning Links
+                    Launchpad Built-In Content
                   </div>
-                  {problem.resources.isVerifiedProblemUrl ? (
-                    <a
-                      href={problem.resources.problemUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="flex items-center justify-between p-2.5 rounded-lg border border-[#E2E8F0] dark:border-[#1E293B] hover:border-[#635BFF]"
-                    >
-                      <span>Practice on {problem.platform}</span>
-                      <ExternalLink className="w-3.5 h-3.5 text-[#635BFF]" />
-                    </a>
-                  ) : (
-                    <div className="p-2.5 rounded-lg border border-dashed border-[#E2E8F0] dark:border-[#1E293B] text-[#64748B]">
-                      Problem URL Placeholder — Configure verified link in Admin Panel.
-                    </div>
-                  )}
-
-                  {problem.resources.isVerifiedVideoUrl ? (
-                    <a
-                      href={problem.resources.videoUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="flex items-center justify-between p-2.5 rounded-lg border border-[#E2E8F0] dark:border-[#1E293B] hover:border-[#635BFF]"
-                    >
-                      <span className="inline-flex items-center gap-2">
-                        <Video className="w-3.5 h-3.5 text-[#635BFF]" />
-                        Video Explanation
-                      </span>
-                      <ExternalLink className="w-3.5 h-3.5 text-[#635BFF]" />
-                    </a>
-                  ) : (
-                    <div className="p-2.5 rounded-lg border border-dashed border-[#E2E8F0] dark:border-[#1E293B] text-[#64748B]">
-                      Video Solution Placeholder — Configure verified video link in Admin Panel.
-                    </div>
-                  )}
+                  <div className="p-2.5 rounded-lg bg-[#F8FAFC] dark:bg-[#0B0F19] border border-[#E2E8F0] dark:border-[#1E293B] text-[#475569] dark:text-[#CBD5E1]">
+                    This problem, editorial, hints, and interactive code runner live 100% inside Launchpad—no external redirects required.
+                  </div>
                 </div>
               </div>
             )}
