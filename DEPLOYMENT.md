@@ -69,13 +69,17 @@ Import the same GitHub repo into **Vercel**:
 | **Output Directory** | `dist` |
 
 ### Vercel Environment Variable
-| Key | Value |
-| :--- | :--- |
-| `VITE_API_URL` | `https://<your-render-service>.onrender.com` (no trailing slash) |
+Leave **`VITE_API_URL` blank / unset** on Vercel!
 
-> **Never** add `DATABASE_URL`, `SESSION_SECRET`, `ADMIN_PASSCODE`, or `JUDGE0_API_KEY` to Vercel!
+`vercel.json` proxies `/api/:path*` directly to `https://launchpad-m8xz.onrender.com/api/:path*` on the **same origin** (`https://launchpadog.vercel.app`), making `launchpad_session` and `launchpad_oauth_tx` **first-party `HttpOnly; Secure; SameSite=Lax` cookies** — fixing Safari ITP and cross-site cookie blocking on page refresh.
 
-After Vercel assigns your production URL, make sure that exact origin is set in Render's `CORS_ORIGIN` variable and redeploy Render if changed.
+> **Never** add `DATABASE_URL`, `SESSION_SECRET`, `ADMIN_PASSCODE`, `GOOGLE_CLIENT_SECRET`, or `JUDGE0_API_KEY` to Vercel!
+
+### Google OAuth Same-Origin Callback
+- **Render `GOOGLE_REDIRECT_URI`**: `https://launchpadog.vercel.app/api/auth/google/callback`
+- **Google Cloud Console Authorized Redirect URIs**:
+  - `https://launchpadog.vercel.app/api/auth/google/callback`
+  - `http://localhost:3000/api/auth/google/callback`
 
 ---
 

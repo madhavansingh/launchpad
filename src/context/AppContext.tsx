@@ -224,12 +224,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
 
     let resolvedSession: AuthSessionUser | null = null;
+    let meFailed = false;
     try {
       const me = await apiFetch<{ session: AuthSessionUser | null }>('/api/auth/me');
       resolvedSession = me.session;
       setSession(me.session);
     } catch {
-      setSession(null);
+      meFailed = true;
+      // Do NOT clear an existing session on a transient network error
     } finally {
       setAuthLoading(false);
     }
@@ -253,6 +255,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           'error'
         );
       }
+    } else if (resolvedSession && !authError && !meFailed) {
+      // Restore authenticated users directly into their workspace on page refresh
+      setView((curr) => {
+        if (curr !== 'landing') return curr;
+        if (resolvedSession!.user.role === 'admin') return 'admin';
+        if (resolvedSession!.user.role === 'teacher') return 'teacher';
+        if (!resolvedSession!.profile.onboardingCompletedAt) return 'onboarding';
+        return 'dashboard';
+      });
     }
 
     await refreshCatalog();

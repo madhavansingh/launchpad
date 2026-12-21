@@ -111,7 +111,7 @@ export async function createSession(userId: string, res: Response): Promise<stri
   });
 
   const cookieFlags = IS_PROD
-    ? 'HttpOnly; Secure; SameSite=None'
+    ? 'HttpOnly; Secure; SameSite=Lax'
     : 'HttpOnly; SameSite=Lax';
   res.append(
     'Set-Cookie',
@@ -128,7 +128,7 @@ export async function clearSessionCookie(res: Response, rawToken?: string): Prom
     await prisma.session.deleteMany({ where: { tokenHash: hashToken(rawToken) } });
   }
   const cookieFlags = IS_PROD
-    ? 'HttpOnly; Secure; SameSite=None'
+    ? 'HttpOnly; Secure; SameSite=Lax'
     : 'HttpOnly; SameSite=Lax';
   res.append('Set-Cookie', `${SESSION_COOKIE_NAME}=; Path=/; Max-Age=0; ${cookieFlags}`);
 }

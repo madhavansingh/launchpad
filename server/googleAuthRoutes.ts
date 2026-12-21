@@ -325,7 +325,7 @@ export function createGoogleAuthRouter(): Router {
 
       logOAuth('session_created_and_cookie_issued', {
         userId: user.id,
-        cookieFlags: IS_PROD ? 'HttpOnly; Secure; SameSite=None' : 'HttpOnly; SameSite=Lax',
+        cookieFlags: IS_PROD ? 'HttpOnly; Secure; SameSite=Lax' : 'HttpOnly; SameSite=Lax',
       });
 
       const targetBase = cfg.appOrigin || '';
