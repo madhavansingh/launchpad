@@ -16,7 +16,6 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext.tsx';
 import { apiFetch, resolveApiUrl } from '../../lib/api.ts';
-import type { ProgrammingLanguage } from '../../types/launchpad.ts';
 
 function GoogleGIcon() {
   return (
@@ -79,9 +78,6 @@ export function AuthView() {
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [college, setCollege] = useState('');
-  const [graduationYear, setGraduationYear] = useState<number>(2027);
-  const [preferredLanguage, setPreferredLanguage] = useState<ProgrammingLanguage>('cpp');
 
   const [recoveryKey, setRecoveryKey] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -143,9 +139,6 @@ export function AuthView() {
           name: name.trim(),
           email: cleanEmail,
           password,
-          college: college.trim() || undefined,
-          graduationYear,
-          preferredLanguage,
         });
         setIssuedRecoveryKey(key);
       } else {
@@ -202,10 +195,10 @@ export function AuthView() {
           </div>
           <button
             type="button"
-            onClick={() => navigate('dashboard')}
+            onClick={() => navigate('onboarding')}
             className="w-full py-2.5 px-4 rounded-xl bg-[#635BFF] hover:bg-[#5249F5] text-white text-sm font-semibold transition-colors"
           >
-            Continue to Dashboard
+            Continue to Quick Setup
           </button>
         </div>
       </div>
@@ -348,32 +341,45 @@ export function AuthView() {
               </p>
             </div>
 
-            {/* Mode Switcher */}
-            <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#F8FAFC] dark:bg-[#0B0F19] border border-[#E2E8F0] dark:border-[#1E293B]">
-              {(
-                [
-                  ['login', 'Sign In'],
-                  ['register', 'Create Account'],
-                  ['forgot', 'Reset'],
-                ] as const
-              ).map(([m, label]) => (
-                <button
-                  key={m}
-                  type="button"
-                  onClick={() => {
-                    setMode(m);
-                    setError(null);
-                  }}
-                  className={`py-1.5 text-xs font-semibold rounded-lg transition-all ${
-                    mode === m
-                      ? 'bg-white dark:bg-[#111827] text-[#111827] dark:text-[#F8FAFC] shadow-xs'
-                      : 'text-[#64748B] dark:text-[#94A3B8] hover:text-[#111827] dark:hover:text-[#F8FAFC]'
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+            {/* Mode Switcher — Only Sign In and Create Account */}
+            {mode !== 'forgot' ? (
+              <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#F8FAFC] dark:bg-[#0B0F19] border border-[#E2E8F0] dark:border-[#1E293B]">
+                {(
+                  [
+                    ['login', 'Sign In'],
+                    ['register', 'Create Account'],
+                  ] as const
+                ).map(([m, label]) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => {
+                      setMode(m);
+                      setError(null);
+                    }}
+                    className={`py-2 text-xs font-semibold rounded-lg transition-all ${
+                      mode === m
+                        ? 'bg-white dark:bg-[#111827] text-[#111827] dark:text-[#F8FAFC] shadow-xs'
+                        : 'text-[#64748B] dark:text-[#94A3B8] hover:text-[#111827] dark:hover:text-[#F8FAFC]'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('login');
+                  setError(null);
+                }}
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-[#635BFF] hover:underline"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Back to Sign In</span>
+              </button>
+            )}
 
             {/* Official Google Sign-In Button */}
             {mode !== 'forgot' && (
@@ -501,66 +507,20 @@ export function AuthView() {
               )}
 
               {mode === 'register' && (
-                <>
-                  <div>
-                    <label htmlFor="auth-confirm" className="block text-xs font-medium text-[#334155] dark:text-[#CBD5E1] mb-1">
-                      Confirm Password
-                    </label>
-                    <input
-                      id="auth-confirm"
-                      type={showPassword ? 'text' : 'password'}
-                      required
-                      value={confirmPassword}
-                      onChange={(e) => setConfirmPassword(e.target.value)}
-                      placeholder="Re-enter your password"
-                      className="w-full px-3 py-2 rounded-xl border border-[#E2E8F0] dark:border-[#1E293B] bg-[#F8FAFC] dark:bg-[#0B0F19] text-sm focus:outline-none focus:ring-2 focus:ring-[#635BFF]/40"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="auth-college" className="block text-xs font-medium text-[#334155] dark:text-[#CBD5E1] mb-1">
-                      College Name <span className="text-[#94A3B8]">(optional)</span>
-                    </label>
-                    <input
-                      id="auth-college"
-                      type="text"
-                      value={college}
-                      onChange={(e) => setCollege(e.target.value)}
-                      placeholder="Your college or university"
-                      className="w-full px-3 py-2 rounded-xl border border-[#E2E8F0] dark:border-[#1E293B] bg-[#F8FAFC] dark:bg-[#0B0F19] text-sm focus:outline-none focus:ring-2 focus:ring-[#635BFF]/40"
-                    />
-                  </div>
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label htmlFor="auth-year" className="block text-xs font-medium text-[#334155] dark:text-[#CBD5E1] mb-1">
-                        Graduation Year
-                      </label>
-                      <input
-                        id="auth-year"
-                        type="number"
-                        min={2020}
-                        max={2035}
-                        value={graduationYear}
-                        onChange={(e) => setGraduationYear(Number(e.target.value))}
-                        className="w-full px-3 py-2 rounded-xl border border-[#E2E8F0] dark:border-[#1E293B] bg-[#F8FAFC] dark:bg-[#0B0F19] text-sm"
-                      />
-                    </div>
-                    <div>
-                      <label htmlFor="auth-lang" className="block text-xs font-medium text-[#334155] dark:text-[#CBD5E1] mb-1">
-                        Language
-                      </label>
-                      <select
-                        id="auth-lang"
-                        value={preferredLanguage}
-                        onChange={(e) => setPreferredLanguage(e.target.value as ProgrammingLanguage)}
-                        className="w-full px-3 py-2 rounded-xl border border-[#E2E8F0] dark:border-[#1E293B] bg-[#F8FAFC] dark:bg-[#0B0F19] text-sm"
-                      >
-                        <option value="cpp">C++</option>
-                        <option value="java">Java</option>
-                        <option value="python">Python</option>
-                      </select>
-                    </div>
-                  </div>
-                </>
+                <div>
+                  <label htmlFor="auth-confirm" className="block text-xs font-medium text-[#334155] dark:text-[#CBD5E1] mb-1">
+                    Confirm Password
+                  </label>
+                  <input
+                    id="auth-confirm"
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    placeholder="Re-enter your password"
+                    className="w-full px-3 py-2 rounded-xl border border-[#E2E8F0] dark:border-[#1E293B] bg-[#F8FAFC] dark:bg-[#0B0F19] text-sm focus:outline-none focus:ring-2 focus:ring-[#635BFF]/40"
+                  />
+                </div>
               )}
 
               {mode === 'forgot' && (
