@@ -64,6 +64,7 @@ model User {
   role            UserRole  @default(STUDENT)
   passwordHash    String
   recoveryKeyHash String
+  hasPassword     Boolean   @default(true)
   isActive        Boolean   @default(true)
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
@@ -112,17 +113,26 @@ model OAuthAccount {
 }
 
 model Profile {
-  userId            String              @id
-  avatarUrl         String              @default("")
-  college           String              @default("")
-  graduationYear    Int                 @default(2027)
-  preferredLanguage ProgrammingLanguage @default(CPP)
-  learningGoals     String              @default("")
-  targetCompanies   String[]
-  dailyGoal         Int                 @default(2)
-  currentStreak     Int                 @default(0)
-  longestStreak     Int                 @default(0)
-  lastActiveDate    String?
+  userId                String              @id
+  avatarUrl             String              @default("")
+  college               String              @default("")
+  degree                String              @default("")
+  graduationYear        Int                 @default(2027)
+  preferredLanguage     ProgrammingLanguage @default(CPP)
+  dsaLevel              String              @default("")
+  learningGoals         String              @default("")
+  onboardingGoals       String[]            @default([])
+  careerPath            String              @default("")
+  jobType               String              @default("")
+  dailyStudyTime        String              @default("")
+  targetCompanies       String[]
+  dailyGoal             Int                 @default(2)
+  currentStreak         Int                 @default(0)
+  longestStreak         Int                 @default(0)
+  lastActiveDate        String?
+  onboardingCompletedAt DateTime?
+  tourCompletedAt       DateTime?
+  checklistDismissedAt  DateTime?
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }

@@ -3,10 +3,13 @@ import {
   ArrowRight,
   Award,
   CheckCircle2,
+  Circle,
   Code2,
   Compass,
   Flame,
   RefreshCw,
+  Sparkles,
+  X,
 } from 'lucide-react';
 import {
   Bar,
@@ -18,13 +21,30 @@ import {
 } from 'recharts';
 import { useApp } from '../../context/AppContext.tsx';
 import { apiFetch } from '../../lib/api.ts';
-import type { DashboardStats } from '../../types/launchpad.ts';
+import { dsaLevelLabel } from '../../data/onboardingOptions.ts';
+import type { AuthSessionUser, DashboardStats } from '../../types/launchpad.ts';
 
 export function DashboardView() {
-  const { session, navigate, userProgress } = useApp();
+  const { session, setSessionDirect, navigate, userProgress, userRoadmapProgress, startProductTour } = useApp();
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [updatingChecklist, setUpdatingChecklist] = useState(false);
+
+  const toggleChecklistDismiss = async (dismissed: boolean) => {
+    setUpdatingChecklist(true);
+    try {
+      const res = await apiFetch<{ session: AuthSessionUser }>('/api/profile/checklist-dismiss', {
+        method: 'POST',
+        body: JSON.stringify({ dismissed }),
+      });
+      setSessionDirect(res.session);
+    } catch {
+      // ignore non-blocking UI toggle failure
+    } finally {
+      setUpdatingChecklist(false);
+    }
+  };
 
   const loadDashboard = async () => {
     setLoading(true);
@@ -79,6 +99,69 @@ export function DashboardView() {
 
   const { difficultyBreakdown } = stats;
 
+  const profile = session?.profile;
+  const goals = profile?.onboardingGoals || [];
+  const wantsSql =
+    goals.some((g) => g.toLowerCase().includes('sql')) ||
+    (profile?.careerPath || '').toLowerCase().includes('data');
+  const wantsPlacement = goals.some(
+    (g) => g.toLowerCase().includes('placement') || g.toLowerCase().includes('interview')
+  );
+  const isBeginner =
+    profile?.dsaLevel === 'complete_beginner' || profile?.dsaLevel === 'beginner';
+
+  const completedRoadmapModules = Object.values(userRoadmapProgress).reduce(
+    (acc, arr) => acc + arr.length,
+    0
+  );
+
+  const checklistItems = [
+    {
+      id: 'profile',
+      label: 'Complete your profile & learning goals',
+      done: Boolean(profile?.onboardingCompletedAt && (profile.college || profile.learningGoals)),
+      action: () => navigate('profile'),
+    },
+    {
+      id: 'roadmap',
+      label: 'Start your recommended learning roadmap',
+      done: completedRoadmapModules > 0,
+      action: () => navigate('roadmaps'),
+    },
+    {
+      id: 'learn',
+      label: isBeginner ? 'Read a programming or DSA fundamentals guide' : 'Study a DSA topic guide',
+      done: stats.recentActivity.some((a) => a.type === 'lesson' || a.type === 'roadmap'),
+      action: () => navigate('learn'),
+    },
+    {
+      id: 'problem',
+      label: 'Solve your first practice problem',
+      done: stats.solvedCount > 0,
+      action: () => navigate('sheets'),
+    },
+    ...(wantsSql
+      ? [
+          {
+            id: 'sql',
+            label: 'Try your first SQL Sandbox exercise',
+            done: stats.recentActivity.some((a) => a.type === 'sql'),
+            action: () => navigate('sql'),
+          },
+        ]
+      : []),
+    {
+      id: 'progress',
+      label: 'Build your daily coding streak',
+      done: stats.currentStreak > 0 || stats.recentActivity.length > 0,
+      action: () => navigate('practice'),
+    },
+  ];
+  const checklistDoneCount = checklistItems.filter((i) => i.done).length;
+  const allChecklistDone = checklistDoneCount === checklistItems.length;
+  const showChecklist =
+    session?.user.role === 'student' && !profile?.checklistDismissedAt && !allChecklistDone;
+
   return (
     <div className="space-y-6">
       {/* Page Heading */}
@@ -91,15 +174,138 @@ export function DashboardView() {
             Track your daily consistency, topic mastery, and active placement roadmap.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => navigate('sheets')}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#635BFF] hover:bg-[#5249F5] text-white text-sm font-semibold transition-colors whitespace-nowrap shrink-0 self-start sm:self-auto"
-        >
-          <span>Continue DSA Sheet</span>
-          <ArrowRight className="w-4 h-4" />
-        </button>
+        <div className="flex items-center gap-2 self-start sm:self-auto">
+          {profile?.checklistDismissedAt && session?.user.role === 'student' && (
+            <button
+              type="button"
+              disabled={updatingChecklist}
+              onClick={() => void toggleChecklistDismiss(false)}
+              className="px-3 py-2 rounded-lg border border-[#E2E8F0] dark:border-[#1E293B] text-xs font-medium text-[#64748B] hover:border-[#635BFF] transition-colors whitespace-nowrap"
+            >
+              Show Checklist
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => navigate('sheets')}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#635BFF] hover:bg-[#5249F5] text-white text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
+          >
+            <span>Continue DSA Sheet</span>
+            <ArrowRight className="w-4 h-4" />
+          </button>
+        </div>
       </div>
+
+      {/* Personalized Focus Banner (from real onboarding profile) */}
+      {session?.user.role === 'student' && (profile?.dsaLevel || profile?.careerPath) && (
+        <div className="p-4 sm:p-5 rounded-xl bg-[#635BFF]/5 dark:bg-[#635BFF]/10 border border-[#635BFF]/20 flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#635BFF]">
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>Your Focus Plan</span>
+            </div>
+            <div className="text-sm font-semibold text-[#111827] dark:text-[#F8FAFC]">
+              {profile.careerPath || 'Placement Preparation'}
+              {profile.dsaLevel ? ` · ${dsaLevelLabel(profile.dsaLevel)}` : ''}
+              {profile.dailyStudyTime ? ` · ${profile.dailyStudyTime}/day` : ''}
+            </div>
+            <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">
+              {isBeginner
+                ? 'Start with fundamentals in the Learning Library and work through Beginner DSA Sheets.'
+                : 'Focus on topic-wise DSA sheets, daily challenges, and timed placement practice.'}
+              {wantsPlacement ? ' Placement Prep & Core CS tracks are ready for you.' : ''}
+              {wantsSql ? ' Practice queries inside the SQL Sandbox.' : ''}
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => navigate(isBeginner ? 'learn' : 'sheets')}
+              className="px-3 py-1.5 rounded-lg bg-[#635BFF] hover:bg-[#5249F5] text-white text-xs font-semibold transition-colors"
+            >
+              {isBeginner ? 'Open Learning Library' : 'Practice DSA Sheets'}
+            </button>
+            {wantsSql && (
+              <button
+                type="button"
+                onClick={() => navigate('sql')}
+                className="px-3 py-1.5 rounded-lg bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B] hover:border-[#635BFF] text-xs font-semibold transition-colors"
+              >
+                SQL Sandbox
+              </button>
+            )}
+            {wantsPlacement && (
+              <button
+                type="button"
+                onClick={() => navigate('placement')}
+                className="px-3 py-1.5 rounded-lg bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B] hover:border-[#635BFF] text-xs font-semibold transition-colors"
+              >
+                Placement Prep
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Start Your Journey Checklist (real activity-backed) */}
+      {showChecklist && (
+        <div className="p-5 sm:p-6 rounded-xl bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B] space-y-4">
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <div className="flex items-center gap-2">
+                <h2 className="font-display text-base font-bold">Start Your Journey</h2>
+                <span className="font-mono text-xs text-[#635BFF] font-semibold">
+                  {checklistDoneCount}/{checklistItems.length}
+                </span>
+              </div>
+              <p className="text-xs text-[#64748B] dark:text-[#94A3B8] mt-0.5">
+                Quick milestones based on your actual Launchpad activity.
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => startProductTour()}
+                className="text-xs font-semibold text-[#635BFF] hover:underline"
+              >
+                Take Tour
+              </button>
+              <button
+                type="button"
+                disabled={updatingChecklist}
+                onClick={() => void toggleChecklistDismiss(true)}
+                aria-label="Dismiss getting started checklist"
+                className="p-1 rounded-md text-[#64748B] hover:text-[#111827] dark:hover:text-[#F8FAFC]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            {checklistItems.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={item.action}
+                className={`p-3 rounded-xl border text-left flex items-center gap-2.5 text-xs transition-colors ${
+                  item.done
+                    ? 'border-[#16A34A]/30 bg-[#16A34A]/5 text-[#15803D] dark:text-[#4ADE80]'
+                    : 'border-[#E2E8F0] dark:border-[#1E293B] hover:border-[#635BFF] text-[#334155] dark:text-[#CBD5E1]'
+                }`}
+              >
+                {item.done ? (
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                ) : (
+                  <Circle className="w-4 h-4 text-[#94A3B8] shrink-0" />
+                )}
+                <span className={item.done ? 'line-through opacity-80' : 'font-medium'}>
+                  {item.label}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Overview Cards */}
       <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">

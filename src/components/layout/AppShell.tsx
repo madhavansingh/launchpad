@@ -21,6 +21,7 @@ import { AppView, useApp } from '../../context/AppContext.tsx';
 const VIEW_LABELS: Record<AppView, string> = {
   landing: 'Home',
   auth: 'Account',
+  onboarding: 'Setup',
   dashboard: 'Dashboard',
   learn: 'Learning Library',
   sheets: 'DSA Sheets',
@@ -42,6 +43,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     navigate,
     session,
     logout,
+    loggingOut,
     theme,
     toggleTheme,
     setSearchOpen,
@@ -98,6 +100,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <button
                 key={item.id}
                 type="button"
+                data-tour={item.id}
                 onClick={() => handleNav(item.id)}
                 className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors whitespace-nowrap ${
                   active
@@ -136,20 +139,35 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   <div className="min-w-0">
                     <div className="text-xs font-semibold truncate">{session.user.name}</div>
                     <div className="text-[11px] text-[#64748B] dark:text-[#94A3B8] truncate">
-                      {session.user.role === 'admin' ? 'Admin' : 'Student'} · {session.profile.currentStreak}d streak
+                      {session.user.role === 'admin'
+                        ? 'Admin'
+                        : session.user.role === 'teacher'
+                        ? 'Teacher'
+                        : 'Student'}{' '}
+                      · {session.profile.currentStreak}d streak
                     </div>
                   </div>
                 </button>
                 <button
                   type="button"
+                  disabled={loggingOut}
                   onClick={() => void logout()}
                   title="Sign out"
                   aria-label="Sign out"
-                  className="p-1.5 rounded-md text-[#64748B] hover:text-rose-600 dark:hover:text-rose-400 transition-colors"
+                  className="p-2 rounded-lg text-[#64748B] hover:text-rose-600 hover:bg-rose-50 dark:hover:text-rose-400 dark:hover:bg-rose-950/40 transition-colors disabled:opacity-50 shrink-0"
                 >
                   <LogOut className="w-4 h-4" />
                 </button>
               </div>
+              <button
+                type="button"
+                disabled={loggingOut}
+                onClick={() => void logout()}
+                className="w-full py-1.5 px-3 rounded-lg border border-[#E2E8F0] dark:border-[#1E293B] text-xs font-medium text-[#64748B] dark:text-[#94A3B8] hover:text-rose-600 hover:border-rose-200 dark:hover:text-rose-400 dark:hover:border-rose-900 flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>{loggingOut ? 'Signing out...' : 'Log out'}</span>
+              </button>
             </>
           ) : (
             <button
@@ -218,14 +236,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             {session ? (
               <button
                 type="button"
+                disabled={loggingOut}
                 onClick={() => {
-                  void logout();
                   setMobileMenuOpen(false);
+                  void logout();
                 }}
-                className="w-full py-2.5 px-4 rounded-lg border border-[#E2E8F0] dark:border-[#1E293B] text-sm font-medium flex items-center justify-center gap-2"
+                className="w-full py-2.5 px-4 rounded-lg border border-[#E2E8F0] dark:border-[#1E293B] text-sm font-medium flex items-center justify-center gap-2 text-rose-600 dark:text-rose-400 disabled:opacity-50"
               >
                 <LogOut className="w-4 h-4" />
-                <span>Sign Out</span>
+                <span>{loggingOut ? 'Signing out...' : 'Log Out'}</span>
               </button>
             ) : (
               <button

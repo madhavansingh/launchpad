@@ -54,10 +54,16 @@ function generateRecoveryKey(): string {
 async function buildAuthPayload(userId: string): Promise<AuthSessionUser | null> {
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    include: { profile: true, achievements: true },
+    include: { profile: true, achievements: true, oauthAccounts: { select: { provider: true } } },
   });
   if (!user) return null;
   const p = user.profile;
+  const providers = Array.from(
+    new Set([
+      ...(user.hasPassword ? ['password'] : []),
+      ...user.oauthAccounts.map((a) => a.provider),
+    ])
+  );
   return {
     user: {
       id: user.id,
@@ -65,19 +71,30 @@ async function buildAuthPayload(userId: string): Promise<AuthSessionUser | null>
       name: user.name,
       role: dbRoleToApi(user.role),
       createdAt: user.createdAt.toISOString(),
+      hasPassword: user.hasPassword,
+      authProviders: providers.length > 0 ? providers : ['password'],
     },
     profile: {
       userId: user.id,
       avatarUrl: p?.avatarUrl || '/src/assets/images/avatar_engineer_ananya_1796432654687.jpg',
       college: p?.college || '',
+      degree: p?.degree || '',
       graduationYear: p?.graduationYear || 2027,
       preferredLanguage: dbLangToApi(p?.preferredLanguage || 'CPP'),
+      dsaLevel: p?.dsaLevel || '',
       learningGoals: p?.learningGoals || '',
+      onboardingGoals: p?.onboardingGoals || [],
+      careerPath: p?.careerPath || '',
+      jobType: p?.jobType || '',
+      dailyStudyTime: p?.dailyStudyTime || '',
       targetCompanies: p?.targetCompanies || [],
       dailyGoal: p?.dailyGoal || 2,
       currentStreak: p?.currentStreak || 0,
       longestStreak: p?.longestStreak || 0,
       lastActiveDate: p?.lastActiveDate ?? null,
+      onboardingCompletedAt: p?.onboardingCompletedAt ? p.onboardingCompletedAt.toISOString() : null,
+      tourCompletedAt: p?.tourCompletedAt ? p.tourCompletedAt.toISOString() : null,
+      checklistDismissedAt: p?.checklistDismissedAt ? p.checklistDismissedAt.toISOString() : null,
     },
     achievements: user.achievements.map((a) => ({
       id: a.id,
@@ -229,9 +246,36 @@ export function createApiRouter(): Router {
   });
 
   router.post('/auth/logout', async (req, res) => {
-    const { token } = extractTokenFromRequest(req);
-    await clearSessionCookie(res, token || undefined);
-    res.json({ ok: true });
+    try {
+      const tokens = new Set<string>();
+      const authHeader = req.headers.authorization;
+      if (authHeader && authHeader.startsWith('Bearer ')) {
+        const bearer = authHeader.slice('Bearer '.length).trim();
+        if (bearer) tokens.add(bearer);
+      }
+      const { token: extracted } = extractTokenFromRequest(req);
+      if (extracted) tokens.add(extracted);
+      const rawCookies = req.headers.cookie || '';
+      for (const part of rawCookies.split(';')) {
+        const idx = part.indexOf('=');
+        if (idx > 0 && part.slice(0, idx).trim() === 'launchpad_session') {
+          const val = decodeURIComponent(part.slice(idx + 1).trim());
+          if (val) tokens.add(val);
+        }
+      }
+      const tokenList = Array.from(tokens);
+      if (tokenList.length === 0) {
+        await clearSessionCookie(res);
+      } else {
+        for (const t of tokenList) {
+          await clearSessionCookie(res, t);
+        }
+      }
+      res.json({ ok: true });
+    } catch (err) {
+      console.error('POST /api/auth/logout failed:', err instanceof Error ? err.message : err);
+      res.status(500).json({ error: 'Unable to revoke session cleanly. Please try again.' });
+    }
   });
 
   router.get('/auth/me', async (req: AuthenticatedRequest, res) => {
@@ -276,7 +320,15 @@ export function createApiRouter(): Router {
       return;
     }
     const user = await prisma.user.findUnique({ where: { id: req.authUser!.id } });
-    if (!user || !verifySecret(parsed.data.currentPassword, user.passwordHash)) {
+    if (!user) {
+      res.status(404).json({ error: 'User not found.' });
+      return;
+    }
+    if (!user.hasPassword) {
+      res.status(400).json({ error: 'This account uses Google Sign-In and does not have a local password.' });
+      return;
+    }
+    if (!verifySecret(parsed.data.currentPassword, user.passwordHash)) {
       res.status(403).json({ error: 'Current password is incorrect.' });
       return;
     }
@@ -311,15 +363,21 @@ export function createApiRouter(): Router {
     res.json({ session: await buildAuthPayload(req.authUser!.id) });
   });
 
-  // --- PROFILE ---
+  // --- PROFILE & ONBOARDING ---
   router.put('/profile', requireAuth, async (req: AuthenticatedRequest, res) => {
     const schema = z.object({
       name: z.string().trim().min(2).max(80).optional(),
       avatarUrl: z.string().trim().max(300).optional(),
       college: z.string().trim().max(120).optional(),
+      degree: z.string().trim().max(120).optional(),
       graduationYear: z.number().int().min(2000).max(2040).optional(),
       preferredLanguage: z.enum(['javascript', 'python', 'cpp', 'java']).optional(),
+      dsaLevel: z.string().trim().max(40).optional(),
       learningGoals: z.string().trim().max(400).optional(),
+      onboardingGoals: z.array(z.string().trim().max(80)).max(15).optional(),
+      careerPath: z.string().trim().max(80).optional(),
+      jobType: z.string().trim().max(80).optional(),
+      dailyStudyTime: z.string().trim().max(40).optional(),
       dailyGoal: z.number().int().min(1).max(20).optional(),
       targetCompanies: z.array(z.string().trim().max(60)).max(20).optional(),
     });
@@ -337,9 +395,15 @@ export function createApiRouter(): Router {
       update: {
         ...(parsed.data.avatarUrl !== undefined ? { avatarUrl: parsed.data.avatarUrl } : {}),
         ...(parsed.data.college !== undefined ? { college: parsed.data.college } : {}),
+        ...(parsed.data.degree !== undefined ? { degree: parsed.data.degree } : {}),
         ...(parsed.data.graduationYear !== undefined ? { graduationYear: parsed.data.graduationYear } : {}),
         ...(parsed.data.preferredLanguage ? { preferredLanguage: apiLangToDb(parsed.data.preferredLanguage) } : {}),
+        ...(parsed.data.dsaLevel !== undefined ? { dsaLevel: parsed.data.dsaLevel } : {}),
         ...(parsed.data.learningGoals !== undefined ? { learningGoals: parsed.data.learningGoals } : {}),
+        ...(parsed.data.onboardingGoals !== undefined ? { onboardingGoals: parsed.data.onboardingGoals } : {}),
+        ...(parsed.data.careerPath !== undefined ? { careerPath: parsed.data.careerPath } : {}),
+        ...(parsed.data.jobType !== undefined ? { jobType: parsed.data.jobType } : {}),
+        ...(parsed.data.dailyStudyTime !== undefined ? { dailyStudyTime: parsed.data.dailyStudyTime } : {}),
         ...(parsed.data.dailyGoal !== undefined ? { dailyGoal: parsed.data.dailyGoal } : {}),
         ...(parsed.data.targetCompanies ? { targetCompanies: parsed.data.targetCompanies } : {}),
       },
@@ -347,12 +411,109 @@ export function createApiRouter(): Router {
         userId,
         avatarUrl: parsed.data.avatarUrl || '',
         college: parsed.data.college || '',
+        degree: parsed.data.degree || '',
         graduationYear: parsed.data.graduationYear || 2027,
         preferredLanguage: apiLangToDb(parsed.data.preferredLanguage),
+        dsaLevel: parsed.data.dsaLevel || '',
         learningGoals: parsed.data.learningGoals || '',
+        onboardingGoals: parsed.data.onboardingGoals || [],
+        careerPath: parsed.data.careerPath || '',
+        jobType: parsed.data.jobType || '',
+        dailyStudyTime: parsed.data.dailyStudyTime || '',
         dailyGoal: parsed.data.dailyGoal || 2,
         targetCompanies: parsed.data.targetCompanies || [],
       },
+    });
+    res.json({ session: await buildAuthPayload(userId) });
+  });
+
+  router.post('/onboarding/complete', requireAuth, async (req: AuthenticatedRequest, res) => {
+    const schema = z.object({
+      name: z.string().trim().min(2).max(80),
+      college: z.string().trim().max(120).optional().default(''),
+      degree: z.string().trim().max(120).optional().default(''),
+      graduationYear: z.number().int().min(2000).max(2040).optional().default(2027),
+      dsaLevel: z.enum(['complete_beginner', 'beginner', 'intermediate', 'advanced']),
+      onboardingGoals: z.array(z.string().trim().min(1).max(80)).min(1).max(12),
+      careerPath: z.string().trim().min(1).max(80),
+      targetCompanies: z.array(z.string().trim().max(60)).max(20).optional().default([]),
+      jobType: z.string().trim().max(80).optional().default(''),
+      dailyStudyTime: z.string().trim().min(1).max(40),
+      preferredLanguage: z.enum(['javascript', 'python', 'cpp', 'java']),
+      dailyGoal: z.number().int().min(1).max(20),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Please complete all required onboarding steps.' });
+      return;
+    }
+    const userId = req.authUser!.id;
+    const summaryGoals = parsed.data.onboardingGoals.join(', ');
+    await prisma.$transaction([
+      prisma.user.update({
+        where: { id: userId },
+        data: { name: parsed.data.name }, // Never alter role
+      }),
+      prisma.profile.upsert({
+        where: { userId },
+        update: {
+          college: parsed.data.college,
+          degree: parsed.data.degree,
+          graduationYear: parsed.data.graduationYear,
+          dsaLevel: parsed.data.dsaLevel,
+          onboardingGoals: parsed.data.onboardingGoals,
+          learningGoals: summaryGoals.slice(0, 400),
+          careerPath: parsed.data.careerPath,
+          targetCompanies: parsed.data.targetCompanies,
+          jobType: parsed.data.jobType,
+          dailyStudyTime: parsed.data.dailyStudyTime,
+          preferredLanguage: apiLangToDb(parsed.data.preferredLanguage),
+          dailyGoal: parsed.data.dailyGoal,
+          onboardingCompletedAt: new Date(),
+        },
+        create: {
+          userId,
+          college: parsed.data.college,
+          degree: parsed.data.degree,
+          graduationYear: parsed.data.graduationYear,
+          dsaLevel: parsed.data.dsaLevel,
+          onboardingGoals: parsed.data.onboardingGoals,
+          learningGoals: summaryGoals.slice(0, 400),
+          careerPath: parsed.data.careerPath,
+          targetCompanies: parsed.data.targetCompanies,
+          jobType: parsed.data.jobType,
+          dailyStudyTime: parsed.data.dailyStudyTime,
+          preferredLanguage: apiLangToDb(parsed.data.preferredLanguage),
+          dailyGoal: parsed.data.dailyGoal,
+          onboardingCompletedAt: new Date(),
+        },
+      }),
+    ]);
+    res.json({ session: await buildAuthPayload(userId) });
+  });
+
+  router.post('/profile/tour-complete', requireAuth, async (req: AuthenticatedRequest, res) => {
+    const userId = req.authUser!.id;
+    await prisma.profile.upsert({
+      where: { userId },
+      update: { tourCompletedAt: new Date() },
+      create: { userId, tourCompletedAt: new Date() },
+    });
+    res.json({ session: await buildAuthPayload(userId) });
+  });
+
+  router.post('/profile/checklist-dismiss', requireAuth, async (req: AuthenticatedRequest, res) => {
+    const schema = z.object({ dismissed: z.boolean() });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid checklist request.' });
+      return;
+    }
+    const userId = req.authUser!.id;
+    await prisma.profile.upsert({
+      where: { userId },
+      update: { checklistDismissedAt: parsed.data.dismissed ? new Date() : null },
+      create: { userId, checklistDismissedAt: parsed.data.dismissed ? new Date() : null },
     });
     res.json({ session: await buildAuthPayload(userId) });
   });

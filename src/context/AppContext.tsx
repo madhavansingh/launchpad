@@ -16,6 +16,7 @@ import type {
 export type AppView =
   | 'landing'
   | 'auth'
+  | 'onboarding'
   | 'dashboard'
   | 'learn'
   | 'sheets'
@@ -80,6 +81,11 @@ interface AppContextValue {
     preferredLanguage?: ProgrammingLanguage;
   }) => Promise<string>;
   logout: () => Promise<void>;
+  loggingOut: boolean;
+  tourOpen: boolean;
+  setTourOpen: (open: boolean) => void;
+  startProductTour: () => void;
+  completeProductTour: () => Promise<void>;
   toggleProblemSolved: (problemId: string, nextSolved: boolean) => Promise<void>;
   toggleBookmark: (problemId: string) => Promise<void>;
   saveNote: (problemId: string, content: string) => Promise<void>;
@@ -120,6 +126,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [userRoadmapProgress, setUserRoadmapProgress] = useState<Record<string, string[]>>({});
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [searchOpen, setSearchOpen] = useState<boolean>(false);
+  const [tourOpen, setTourOpen] = useState<boolean>(false);
+  const [loggingOut, setLoggingOut] = useState<boolean>(false);
   const oauthHandledRef = useRef<boolean>(false);
 
   useEffect(() => {
@@ -228,10 +236,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     if (authSuccess === 'google') {
       if (resolvedSession) {
-        showToast(`Signed in with Google as ${resolvedSession.user.name}.`, 'success');
-        if (resolvedSession.user.role === 'admin') setView('admin');
-        else if (resolvedSession.user.role === 'teacher') setView('teacher');
-        else setView('dashboard');
+        if (resolvedSession.user.role === 'student' && !resolvedSession.profile.onboardingCompletedAt) {
+          setView('onboarding');
+          showToast(`Welcome to Launchpad, ${resolvedSession.user.name}! Let's personalize your setup.`, 'success');
+        } else {
+          showToast(`Signed in with Google as ${resolvedSession.user.name}.`, 'success');
+          if (resolvedSession.user.role === 'admin') setView('admin');
+          else if (resolvedSession.user.role === 'teacher') setView('teacher');
+          else setView('dashboard');
+        }
       } else {
         setAuthMode('login');
         setView('auth');
@@ -256,11 +269,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (opts?.roadmapId) setActiveRoadmapId(opts.roadmapId);
       if (opts?.authMode) setAuthMode(opts.authMode);
 
-      const protectedViews: AppView[] = ['dashboard', 'profile', 'admin'];
+      const protectedViews: AppView[] = ['dashboard', 'profile', 'admin', 'onboarding'];
       if (protectedViews.includes(nextView) && !session && !authLoading) {
         setAuthMode('login');
         setView('auth');
         showToast('Sign in to access your personalized workspace.', 'info');
+        return;
+      }
+
+      if (
+        session &&
+        session.user.role === 'student' &&
+        !session.profile.onboardingCompletedAt &&
+        nextView !== 'onboarding' &&
+        nextView !== 'landing' &&
+        nextView !== 'auth'
+      ) {
+        setView('onboarding');
+        showToast('Complete your quick setup to unlock your personalized dashboard.', 'info');
         return;
       }
 
@@ -286,6 +312,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       showToast(`Welcome back, ${res.session.user.name}.`, 'success');
       if (res.session.user.role === 'admin') setView('admin');
       else if (res.session.user.role === 'teacher') setView('teacher');
+      else if (!res.session.profile.onboardingCompletedAt) setView('onboarding');
       else setView('dashboard');
     },
     [refreshCatalog, showToast]
@@ -317,20 +344,53 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   const logout = useCallback(async () => {
+    setLoggingOut(true);
+    let backendRevoked = false;
+    let logoutError: string | null = null;
     try {
       await apiFetch('/api/auth/logout', { method: 'POST' });
-    } catch {
-      // ignore network error during logout
+      backendRevoked = true;
+    } catch (err) {
+      logoutError = err instanceof Error ? err.message : 'Server session revocation failed.';
+    } finally {
+      setMemoryToken(null);
+      setSession(null);
+      setTourOpen(false);
+      setUserProgress({});
+      setUserBookmarks([]);
+      setUserNotes({});
+      setUserRoadmapProgress({});
+      setAuthMode('login');
+      setView('auth');
+      setLoggingOut(false);
     }
-    setMemoryToken(null);
-    setSession(null);
-    setUserProgress({});
-    setUserBookmarks([]);
-    setUserNotes({});
-    setUserRoadmapProgress({});
-    setView('landing');
-    showToast('Signed out successfully.', 'info');
+    if (backendRevoked) {
+      showToast('Signed out successfully.', 'info');
+    } else {
+      showToast(
+        `Signed out locally, but the server could not confirm session revocation (${logoutError}).`,
+        'error'
+      );
+    }
   }, [showToast]);
+
+  const startProductTour = useCallback(() => {
+    setView('dashboard');
+    setTourOpen(true);
+  }, []);
+
+  const completeProductTour = useCallback(async () => {
+    setTourOpen(false);
+    if (!session) return;
+    try {
+      const res = await apiFetch<{ session: AuthSessionUser }>('/api/profile/tour-complete', {
+        method: 'POST',
+      });
+      setSession(res.session);
+    } catch {
+      // non-blocking; tour is closed locally
+    }
+  }, [session]);
 
   const toggleProblemSolved = useCallback(
     async (problemId: string, nextSolved: boolean) => {
@@ -466,6 +526,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         login,
         register,
         logout,
+        loggingOut,
+        tourOpen,
+        setTourOpen,
+        startProductTour,
+        completeProductTour,
         toggleProblemSolved,
         toggleBookmark,
         saveNote,

@@ -392,11 +392,6 @@ export function AuthView() {
                     Google OAuth awaits server credentials (<code className="font-mono">GOOGLE_CLIENT_ID</code>). Email/password is active.
                   </p>
                 )}
-                <div className="relative flex items-center">
-                  <div className="flex-1 border-t border-[#E2E8F0] dark:border-[#1E293B]" />
-                  <span className="px-3 text-[11px] uppercase tracking-wider text-[#94A3B8]">or</span>
-                  <div className="flex-1 border-t border-[#E2E8F0] dark:border-[#1E293B]" />
-                </div>
               </>
             )}
 

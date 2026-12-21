@@ -2,6 +2,8 @@ import { AppProvider, useApp } from './context/AppContext.tsx';
 import { AppShell } from './components/layout/AppShell.tsx';
 import { LandingPage } from './components/landing/LandingPage.tsx';
 import { AuthView } from './components/auth/AuthView.tsx';
+import { OnboardingView } from './components/onboarding/OnboardingView.tsx';
+import { ProductTour } from './components/onboarding/ProductTour.tsx';
 import { DashboardView } from './components/dashboard/DashboardView.tsx';
 import { LearnView } from './components/learn/LearnView.tsx';
 import { SheetsView } from './components/sheets/SheetsView.tsx';
@@ -29,6 +31,10 @@ function LaunchpadRouter() {
     return <AuthView />;
   }
 
+  if (view === 'onboarding') {
+    return <OnboardingView />;
+  }
+
   return (
     <AppShell>
       {view === 'dashboard' && <DashboardView />}
@@ -52,6 +58,7 @@ export default function App() {
   return (
     <AppProvider>
       <LaunchpadRouter />
+      <ProductTour />
       <GlobalSearchModal />
       <ToastContainer />
     </AppProvider>

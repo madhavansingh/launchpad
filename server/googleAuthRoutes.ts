@@ -284,6 +284,7 @@ export function createGoogleAuthRouter(): Router {
             email,
             name: displayName,
             role: 'STUDENT',
+            hasPassword: false,
             passwordHash: hashSecret(crypto.randomBytes(32).toString('hex')),
             recoveryKeyHash: hashSecret(crypto.randomBytes(24).toString('hex')),
             profile: {

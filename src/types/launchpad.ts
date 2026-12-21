@@ -9,20 +9,31 @@ export interface User {
   name: string;
   role: UserRole;
   createdAt: string;
+  hasPassword?: boolean;
+  authProviders?: string[];
 }
 
 export interface UserProfile {
   userId: string;
   avatarUrl: string;
   college: string;
+  degree: string;
   graduationYear: number;
   preferredLanguage: ProgrammingLanguage;
+  dsaLevel: string;
   learningGoals: string;
+  onboardingGoals: string[];
+  careerPath: string;
+  jobType: string;
+  dailyStudyTime: string;
   targetCompanies: string[];
   dailyGoal: number;
   currentStreak: number;
   longestStreak: number;
   lastActiveDate: string | null;
+  onboardingCompletedAt: string | null;
+  tourCompletedAt: string | null;
+  checklistDismissedAt: string | null;
 }
 
 export interface DSASheet {
