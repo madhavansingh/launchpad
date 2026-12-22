@@ -8,7 +8,16 @@ export function getMemoryToken(): string | null {
   return inMemoryToken;
 }
 
-const API_BASE = (import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '');
+function resolveApiBase(): string {
+  // On Vercel deployments, always use relative same-origin /api/* so the vercel.json rewrite proxy
+  // keeps launchpad_session and launchpad_oauth_tx as first-party HttpOnly; Secure; SameSite=Lax cookies.
+  if (typeof window !== 'undefined' && window.location.hostname.endsWith('.vercel.app')) {
+    return '';
+  }
+  return (import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '');
+}
+
+const API_BASE = resolveApiBase();
 
 export function resolveApiUrl(url: string): string {
   if (/^https?:\/\//i.test(url)) return url;

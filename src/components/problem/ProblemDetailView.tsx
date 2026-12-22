@@ -1,11 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle,
   ArrowLeft,
   Bookmark,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  Copy,
+  ExternalLink,
   Lightbulb,
   Maximize2,
   Minimize2,
@@ -48,6 +49,13 @@ const LANGUAGE_LABELS: Record<ProgrammingLanguage, string> = {
   java: 'Java',
   python: 'Python 3',
   javascript: 'JavaScript',
+};
+
+const PROGRAMIZ_COMPILER_URLS: Record<ProgrammingLanguage, string> = {
+  cpp: 'https://www.programiz.com/cpp-programming/online-compiler/',
+  java: 'https://www.programiz.com/java-programming/online-compiler/',
+  python: 'https://www.programiz.com/python-programming/online-compiler/',
+  javascript: 'https://www.programiz.com/javascript/online-compiler/',
 };
 
 function draftKey(userId: string | undefined, problemId: string, lang: ProgrammingLanguage): string {
@@ -286,8 +294,13 @@ export function ProblemDetailView() {
     }
     if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
       e.preventDefault();
-      if (e.shiftKey) void handleSubmitSolution();
-      else void handleRunCode();
+      if (externalMode) {
+        void handleCopyAndOpenCompiler();
+      } else if (e.shiftKey) {
+        void handleSubmitSolution();
+      } else {
+        void handleRunCode();
+      }
     }
   };
 
@@ -299,6 +312,27 @@ export function ProblemDetailView() {
       setSavingNote(false);
     }
   };
+
+  const openExternalCompiler = () => {
+    const url = PROGRAMIZ_COMPILER_URLS[language];
+    window.open(url, '_blank', 'noopener,noreferrer');
+  };
+
+  const handleCopyAndOpenCompiler = async () => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(code);
+        showToast('Code copied. Paste it into the external compiler.', 'success');
+      } else {
+        showToast('Clipboard unavailable — please copy your code manually from the editor.', 'info');
+      }
+    } catch {
+      showToast('Could not copy automatically. Please copy your code manually from the editor.', 'info');
+    }
+    openExternalCompiler();
+  };
+
+  const externalMode = sandboxConfigured !== true;
 
   return (
     <div className="space-y-4">
@@ -351,6 +385,11 @@ export function ProblemDetailView() {
           <button
             type="button"
             onClick={() => void toggleProblemSolved(problem.id, !isSolved)}
+            title={
+              externalMode
+                ? 'Manually mark this problem as solved (not auto-verified)'
+                : 'Mark problem as solved'
+            }
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
               isSolved
                 ? 'bg-[#16A34A] text-white'
@@ -358,18 +397,26 @@ export function ProblemDetailView() {
             }`}
           >
             <CheckCircle2 className="w-3.5 h-3.5" />
-            <span>{isSolved ? 'Solved' : 'Mark Solved'}</span>
+            <span>
+              {isSolved
+                ? externalMode
+                  ? 'Solved (Manual)'
+                  : 'Solved'
+                : 'Mark Solved'}
+            </span>
           </button>
         </div>
       </div>
 
-      {/* Honest Sandbox Availability Banner */}
-      {sandboxConfigured === false && (
-        <div className="p-3 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 flex items-start gap-2.5 text-xs text-amber-800 dark:text-amber-300">
-          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-          <div>
-            <span className="font-semibold">Code execution is temporarily unavailable</span> because the isolated Judge0 runner (<code className="font-mono">JUDGE0_API_URL</code>) is not configured yet. Your code drafts still auto-save locally by language, and SQL Sandbox exercises run live inside the browser WASM runner.
-          </div>
+      {/* Unobtrusive External Compiler Note (₹0 Programiz mode) */}
+      {externalMode && (
+        <div className="px-3.5 py-2.5 rounded-lg bg-[#F8FAFC] dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-[#475569] dark:text-[#CBD5E1]">
+          <span>
+            Run your code using <strong>Programiz</strong>. Your problem description and progress remain in Launchpad.
+          </span>
+          <span className="text-[11px] text-[#64748B] shrink-0">
+            External runs are not auto-verified · use Mark Solved to track completion
+          </span>
         </div>
       )}
 
@@ -563,6 +610,12 @@ export function ProblemDetailView() {
                 <option value="python">Python 3</option>
                 <option value="javascript">JavaScript</option>
               </select>
+              {externalMode && (
+                <span className="hidden md:inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[#635BFF]/10 text-[#635BFF] dark:text-[#A5A0FF] text-[11px] font-medium">
+                  <ExternalLink className="w-3 h-3" />
+                  <span>Programiz</span>
+                </span>
+              )}
               <button
                 type="button"
                 onClick={handleReset}
@@ -583,27 +636,53 @@ export function ProblemDetailView() {
               </button>
             </div>
 
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                disabled={running || submitting}
-                onClick={() => void handleRunCode()}
-                title="Run against custom stdin (Cmd/Ctrl + Enter)"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#111827] hover:border-[#635BFF] disabled:opacity-60 text-xs font-semibold transition-colors whitespace-nowrap"
-              >
-                <Play className="w-3.5 h-3.5 text-[#16A34A]" />
-                <span>{running ? 'Running...' : 'Run'}</span>
-              </button>
-              <button
-                type="button"
-                disabled={running || submitting}
-                onClick={() => void handleSubmitSolution()}
-                title="Evaluate against hidden test cases (Cmd/Ctrl + Shift + Enter)"
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#635BFF] hover:bg-[#5249F5] disabled:opacity-60 text-white text-xs font-semibold transition-colors whitespace-nowrap"
-              >
-                <Send className="w-3.5 h-3.5" />
-                <span>{submitting ? 'Submitting...' : 'Submit'}</span>
-              </button>
+            <div className="flex flex-wrap items-center gap-2">
+              {externalMode ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={openExternalCompiler}
+                    title={`Open Programiz ${LANGUAGE_LABELS[language]} compiler in a new tab`}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#111827] hover:border-[#635BFF] text-xs font-semibold transition-colors whitespace-nowrap"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5 text-[#64748B]" />
+                    <span className="hidden sm:inline">Open External Compiler</span>
+                    <span className="sm:hidden">Open</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyAndOpenCompiler()}
+                    title={`Copy code and open Programiz ${LANGUAGE_LABELS[language]} compiler`}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#635BFF] hover:bg-[#5249F5] text-white text-xs font-semibold transition-colors whitespace-nowrap"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                    <span>Copy Code &amp; Open Compiler</span>
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    disabled={running || submitting}
+                    onClick={() => void handleRunCode()}
+                    title="Run against custom stdin (Cmd/Ctrl + Enter)"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#111827] hover:border-[#635BFF] disabled:opacity-60 text-xs font-semibold transition-colors whitespace-nowrap"
+                  >
+                    <Play className="w-3.5 h-3.5 text-[#16A34A]" />
+                    <span>{running ? 'Running...' : 'Run'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={running || submitting}
+                    onClick={() => void handleSubmitSolution()}
+                    title="Evaluate against hidden test cases (Cmd/Ctrl + Shift + Enter)"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#635BFF] hover:bg-[#5249F5] disabled:opacity-60 text-white text-xs font-semibold transition-colors whitespace-nowrap"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    <span>{submitting ? 'Submitting...' : 'Submit'}</span>
+                  </button>
+                </>
+              )}
             </div>
           </div>
 
@@ -657,7 +736,9 @@ export function ProblemDetailView() {
                 </button>
               </div>
               <span className="text-[11px] text-[#94A3B8] hidden sm:inline">
-                Draft auto-saved · ⌘/Ctrl+Enter to Run
+                {externalMode
+                  ? 'Draft auto-saved locally per language'
+                  : 'Draft auto-saved · ⌘/Ctrl+Enter to Run'}
               </span>
             </div>
 
