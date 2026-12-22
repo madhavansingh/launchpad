@@ -2,11 +2,14 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Bookmark,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
   Copy,
   ExternalLink,
+  Eye,
+  EyeOff,
   Lightbulb,
   Maximize2,
   Minimize2,
@@ -18,7 +21,19 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext.tsx';
 import { apiFetch } from '../../lib/api.ts';
-import type { ProgrammingLanguage } from '../../types/launchpad.ts';
+import type { Difficulty, ProgrammingLanguage } from '../../types/launchpad.ts';
+import {
+  Badge,
+  Button,
+  CodeEditor,
+  ConfirmationDialog,
+  EmptyState,
+  PageContainer,
+  SegmentedControl,
+  Select,
+  SimpleMarkdown,
+  Tabs,
+} from '../ui/index.ts';
 
 interface RunResult {
   ok: boolean;
@@ -58,11 +73,17 @@ const PROGRAMIZ_COMPILER_URLS: Record<ProgrammingLanguage, string> = {
   javascript: 'https://www.programiz.com/javascript/online-compiler/',
 };
 
+const SPLIT_STORAGE_KEY = 'lp_studio_split_pct';
+
 function draftKey(userId: string | undefined, problemId: string, lang: ProgrammingLanguage): string {
   return `lp_draft_${userId || 'guest'}_${problemId}_${lang}`;
 }
 
-function readDraft(key: string): string | null {
+function langKey(userId: string | undefined, problemId: string): string {
+  return `lp_lang_${userId || 'guest'}_${problemId}`;
+}
+
+function readStorage(key: string): string | null {
   try {
     return window.localStorage.getItem(key);
   } catch {
@@ -70,7 +91,7 @@ function readDraft(key: string): string | null {
   }
 }
 
-function writeDraft(key: string, value: string): void {
+function writeStorage(key: string, value: string): void {
   try {
     window.localStorage.setItem(key, value);
   } catch {
@@ -78,10 +99,16 @@ function writeDraft(key: string, value: string): void {
   }
 }
 
-function verdictStyle(verdict: string): string {
-  if (verdict === 'ACCEPTED') return 'text-[#16A34A] dark:text-[#4ADE80]';
-  if (verdict === 'WRONG_ANSWER') return 'text-amber-600 dark:text-amber-400';
-  return 'text-rose-600 dark:text-rose-400';
+function difficultyTone(d: Difficulty): 'success' | 'warning' | 'danger' {
+  if (d === 'Easy') return 'success';
+  if (d === 'Medium') return 'warning';
+  return 'danger';
+}
+
+function verdictTone(verdict: string): 'success' | 'warning' | 'danger' {
+  if (verdict === 'ACCEPTED') return 'success';
+  if (verdict === 'WRONG_ANSWER') return 'warning';
+  return 'danger';
 }
 
 export function ProblemDetailView() {
@@ -104,8 +131,10 @@ export function ProblemDetailView() {
     [activeProblemSlug, problems]
   );
 
-  const [leftTab, setLeftTab] = useState<'description' | 'editorial' | 'notes'>('description');
+  const [leftTab, setLeftTab] = useState<'problem' | 'editorial' | 'notes'>('problem');
+  const [mobilePane, setMobilePane] = useState<'problem' | 'code' | 'notes'>('problem');
   const [consoleTab, setConsoleTab] = useState<'input' | 'output'>('input');
+
   const [language, setLanguage] = useState<ProgrammingLanguage>(
     session?.profile.preferredLanguage || 'cpp'
   );
@@ -113,7 +142,15 @@ export function ProblemDetailView() {
   const [stdin, setStdin] = useState('');
   const [fullscreen, setFullscreen] = useState(false);
 
-  const [sandboxConfigured, setSandboxConfigured] = useState<boolean | null>(null);
+  const [splitPct, setSplitPct] = useState<number>(() => {
+    const saved = Number(readStorage(SPLIT_STORAGE_KEY));
+    if (Number.isFinite(saved) && saved >= 35 && saved <= 58) return saved;
+    return 43;
+  });
+  const splitContainerRef = useRef<HTMLDivElement | null>(null);
+  const draggingRef = useRef(false);
+
+  const [sandboxConfigured, setSandboxConfigured] = useState<boolean>(false);
   const [running, setRunning] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [runResult, setRunResult] = useState<RunResult | null>(null);
@@ -121,31 +158,40 @@ export function ProblemDetailView() {
   const [execError, setExecError] = useState<string | null>(null);
 
   const [openHints, setOpenHints] = useState<Record<number, boolean>>({});
+  const [editorialRevealed, setEditorialRevealed] = useState(false);
+  const [resetOpen, setResetOpen] = useState(false);
+  const [copiedCode, setCopiedCode] = useState(false);
+  const [clipboardError, setClipboardError] = useState<string | null>(null);
+
   const [noteText, setNoteText] = useState('');
   const [savingNote, setSavingNote] = useState(false);
   const [localAttempts, setLocalAttempts] = useState<number>(0);
 
-  const editorRef = useRef<HTMLTextAreaElement | null>(null);
-
   useEffect(() => {
     void apiFetch<LanguagesMeta>('/api/execution/languages')
-      .then((res) => setSandboxConfigured(res.sandboxConfigured))
+      .then((res) => setSandboxConfigured(Boolean(res.sandboxConfigured)))
       .catch(() => setSandboxConfigured(false));
   }, []);
 
   useEffect(() => {
     if (!problem) return;
     const savedProgress = userProgress[problem.id];
-    const targetLang = (savedProgress?.lastLanguage ||
+    const storedLang = readStorage(langKey(session?.user.id, problem.id)) as ProgrammingLanguage | null;
+    const validStoredLang =
+      storedLang && ['cpp', 'java', 'python', 'javascript'].includes(storedLang) ? storedLang : null;
+    const targetLang = (validStoredLang ||
+      savedProgress?.lastLanguage ||
       session?.profile.preferredLanguage ||
       'cpp') as ProgrammingLanguage;
+
     setLanguage(targetLang);
-    const local = readDraft(draftKey(session?.user.id, problem.id, targetLang));
+    const local = readStorage(draftKey(session?.user.id, problem.id, targetLang));
     const initial =
       local ??
       (savedProgress?.lastCode && savedProgress.lastLanguage === targetLang
         ? savedProgress.lastCode
         : problem.starterCode[targetLang]);
+
     setCode(initial);
     setStdin(problem.defaultStdin || '');
     setNoteText(userNotes[problem.id]?.content || '');
@@ -153,59 +199,124 @@ export function ProblemDetailView() {
     setRunResult(null);
     setSubmitResult(null);
     setExecError(null);
+    setClipboardError(null);
     setConsoleTab('input');
     setOpenHints({});
+    setEditorialRevealed(false);
   }, [problem?.id, session?.user.id]);
+
+  // Pointer drag listener for desktop resizable split pane
+  useEffect(() => {
+    const onMove = (e: PointerEvent) => {
+      if (!draggingRef.current || !splitContainerRef.current) return;
+      const rect = splitContainerRef.current.getBoundingClientRect();
+      if (rect.width <= 0) return;
+      const next = ((e.clientX - rect.left) / rect.width) * 100;
+      const clamped = Math.min(58, Math.max(35, Math.round(next * 10) / 10));
+      setSplitPct(clamped);
+    };
+    const onUp = () => {
+      if (!draggingRef.current) return;
+      draggingRef.current = false;
+      document.body.style.userSelect = '';
+      document.body.style.cursor = '';
+      writeStorage(SPLIT_STORAGE_KEY, String(splitPct));
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+  }, [splitPct]);
 
   if (!problem) {
     return (
-      <div className="p-8 rounded-xl bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B] text-center">
-        <p className="text-sm text-[#64748B]">Problem not found.</p>
-        <button
-          type="button"
-          onClick={() => navigate('sheets')}
-          className="mt-3 text-sm font-semibold text-[#635BFF]"
-        >
-          Return to DSA Sheets
-        </button>
-      </div>
+      <PageContainer>
+        <EmptyState
+          title="Problem not found"
+          description="Select a problem from the Practice Arena or DSA Sheets."
+          action={
+            <Button variant="primary" size="sm" onClick={() => navigate('practice')}>
+              Open Practice Arena
+            </Button>
+          }
+        />
+      </PageContainer>
     );
   }
 
+  const externalMode = !sandboxConfigured;
   const isSolved = Boolean(userProgress[problem.id]?.solved);
   const isBookmarked = userBookmarks.includes(problem.id);
   const related = problems.filter((p) => problem.relatedProblemSlugs.includes(p.slug));
-  const lineCount = Math.max(1, code.split('\n').length);
 
   const handleCodeChange = (next: string) => {
     setCode(next);
-    writeDraft(draftKey(session?.user.id, problem.id, language), next);
+    writeStorage(draftKey(session?.user.id, problem.id, language), next);
   };
 
   const handleLanguageChange = (nextLang: ProgrammingLanguage) => {
-    // Save current language draft before switching so code is never lost
-    writeDraft(draftKey(session?.user.id, problem.id, language), code);
+    // Save current draft and remember active language before switching
+    writeStorage(draftKey(session?.user.id, problem.id, language), code);
+    writeStorage(langKey(session?.user.id, problem.id), nextLang);
     setLanguage(nextLang);
-    const saved = readDraft(draftKey(session?.user.id, problem.id, nextLang));
+    const saved = readStorage(draftKey(session?.user.id, problem.id, nextLang));
     setCode(saved ?? problem.starterCode[nextLang]);
     setRunResult(null);
     setSubmitResult(null);
     setExecError(null);
+    setClipboardError(null);
   };
 
-  const handleReset = () => {
-    const ok = window.confirm(
-      `Reset your ${LANGUAGE_LABELS[language]} editor back to the starter template?`
-    );
-    if (!ok) return;
+  const confirmReset = () => {
     const starter = problem.starterCode[language];
     setCode(starter);
-    writeDraft(draftKey(session?.user.id, problem.id, language), starter);
-    showToast('Editor reset to starter template.', 'info');
+    writeStorage(draftKey(session?.user.id, problem.id, language), starter);
+    setResetOpen(false);
+    showToast(`${LANGUAGE_LABELS[language]} editor reset to starter template.`, 'info');
+  };
+
+  const copyCodeToClipboard = async (): Promise<boolean> => {
+    setClipboardError(null);
+    try {
+      if (!navigator.clipboard?.writeText) {
+        setClipboardError('Clipboard access is unavailable in this browser context. Select and copy manually from the editor.');
+        return false;
+      }
+      await navigator.clipboard.writeText(code);
+      setCopiedCode(true);
+      setTimeout(() => setCopiedCode(false), 1800);
+      return true;
+    } catch {
+      setClipboardError('Clipboard permission denied. Select and copy your code manually before pasting into Programiz.');
+      return false;
+    }
+  };
+
+  const handleCopyOnly = async () => {
+    const ok = await copyCodeToClipboard();
+    if (ok) showToast(`${LANGUAGE_LABELS[language]} code copied to clipboard.`, 'success');
+    else showToast('Could not copy automatically. Copy manually from the editor.', 'error');
+  };
+
+  const openExternalCompiler = () => {
+    const url = PROGRAMIZ_COMPILER_URLS[language];
+    window.open(url, '_blank', 'noopener,noreferrer');
+  };
+
+  const handleCopyAndOpenCompiler = async () => {
+    const ok = await copyCodeToClipboard();
+    if (ok) {
+      showToast('Code copied. Paste it into the external compiler.', 'success');
+    } else {
+      showToast('Clipboard denied — opening Programiz; copy your code manually.', 'info');
+    }
+    openExternalCompiler();
   };
 
   const handleRunCode = async () => {
-    if (running || submitting) return;
+    if (externalMode || running || submitting) return;
     if (!session) {
       navigate('auth', { authMode: 'login' });
       showToast('Sign in to run code.', 'info');
@@ -229,9 +340,7 @@ export function ProblemDetailView() {
       setRunResult(result);
     } catch (err) {
       setExecError(
-        err instanceof Error
-          ? err.message
-          : 'Code execution is temporarily unavailable because the secure execution service is not configured.'
+        err instanceof Error ? err.message : 'Code execution is temporarily unavailable.'
       );
     } finally {
       setRunning(false);
@@ -239,7 +348,7 @@ export function ProblemDetailView() {
   };
 
   const handleSubmitSolution = async () => {
-    if (running || submitting) return;
+    if (externalMode || running || submitting) return;
     if (!session) {
       navigate('auth', { authMode: 'login' });
       showToast('Sign in to submit your solution.', 'info');
@@ -270,9 +379,7 @@ export function ProblemDetailView() {
       }
     } catch (err) {
       setExecError(
-        err instanceof Error
-          ? err.message
-          : 'Submission could not be evaluated because the secure execution service is not configured.'
+        err instanceof Error ? err.message : 'Submission could not be evaluated.'
       );
     } finally {
       setSubmitting(false);
@@ -280,18 +387,6 @@ export function ProblemDetailView() {
   };
 
   const handleEditorKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === 'Tab') {
-      e.preventDefault();
-      const target = e.currentTarget;
-      const start = target.selectionStart;
-      const end = target.selectionEnd;
-      const updated = `${code.slice(0, start)}  ${code.slice(end)}`;
-      handleCodeChange(updated);
-      requestAnimationFrame(() => {
-        target.selectionStart = target.selectionEnd = start + 2;
-      });
-      return;
-    }
     if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
       e.preventDefault();
       if (externalMode) {
@@ -313,536 +408,645 @@ export function ProblemDetailView() {
     }
   };
 
-  const openExternalCompiler = () => {
-    const url = PROGRAMIZ_COMPILER_URLS[language];
-    window.open(url, '_blank', 'noopener,noreferrer');
-  };
+  const renderProblemContent = () => (
+    <div className="space-y-6">
+      <p className="text-sm leading-relaxed text-[var(--lp-text)] whitespace-pre-line">
+        {problem.statement}
+      </p>
 
-  const handleCopyAndOpenCompiler = async () => {
-    try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(code);
-        showToast('Code copied. Paste it into the external compiler.', 'success');
-      } else {
-        showToast('Clipboard unavailable — please copy your code manually from the editor.', 'info');
-      }
-    } catch {
-      showToast('Could not copy automatically. Please copy your code manually from the editor.', 'info');
-    }
-    openExternalCompiler();
-  };
+      <div className="space-y-3">
+        <h3 className="lp-type-eyebrow text-[var(--lp-text-subtle)]">Examples</h3>
+        {problem.examples.map((ex, idx) => (
+          <div
+            key={idx}
+            className="p-3.5 rounded-[var(--lp-radius-md)] bg-[var(--lp-surface-2)] border border-[var(--lp-divider)] font-mono text-xs space-y-1.5"
+          >
+            <div className="text-[10px] uppercase tracking-wider text-[var(--lp-text-muted)]">
+              Example {idx + 1}
+            </div>
+            <div>
+              <span className="text-[var(--lp-text-subtle)]">Input: </span>
+              <span className="text-[var(--lp-text)]">{ex.input}</span>
+            </div>
+            <div>
+              <span className="text-[var(--lp-text-subtle)]">Output: </span>
+              <span className="text-[var(--lp-success)] font-semibold">{ex.output}</span>
+            </div>
+            {ex.explanation && (
+              <div className="text-[var(--lp-text-secondary)] pt-1 font-sans leading-relaxed">
+                {ex.explanation}
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
 
-  const externalMode = sandboxConfigured !== true;
+      <div className="space-y-2">
+        <h3 className="lp-type-eyebrow text-[var(--lp-text-subtle)]">Constraints</h3>
+        <ul className="list-disc pl-5 space-y-1 text-xs font-mono text-[var(--lp-text-secondary)]">
+          {problem.constraints.map((c, i) => (
+            <li key={i}>{c}</li>
+          ))}
+        </ul>
+      </div>
 
-  return (
+      {problem.hints.length > 0 && (
+        <div className="space-y-2 pt-4 border-t border-[var(--lp-divider)]">
+          <h3 className="lp-type-eyebrow text-[var(--lp-text-subtle)]">Hints</h3>
+          {problem.hints.map((hint, idx) => {
+            const open = Boolean(openHints[idx]);
+            return (
+              <div
+                key={idx}
+                className="rounded-[var(--lp-radius-md)] border border-[var(--lp-border)] bg-[var(--lp-surface-2)]/50 overflow-hidden"
+              >
+                <button
+                  type="button"
+                  aria-expanded={open}
+                  onClick={() => setOpenHints((prev) => ({ ...prev, [idx]: !prev[idx] }))}
+                  className="w-full px-3.5 py-2.5 flex items-center justify-between text-xs font-medium text-[var(--lp-text)] hover:bg-[var(--lp-surface-2)] transition-colors"
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <Lightbulb className="w-3.5 h-3.5 text-[var(--lp-accent)]" aria-hidden="true" />
+                    Hint {idx + 1}
+                  </span>
+                  {open ? (
+                    <ChevronDown className="w-3.5 h-3.5 text-[var(--lp-text-subtle)]" />
+                  ) : (
+                    <ChevronRight className="w-3.5 h-3.5 text-[var(--lp-text-subtle)]" />
+                  )}
+                </button>
+                {open && (
+                  <div className="px-3.5 pb-3 pt-1 text-xs text-[var(--lp-text-secondary)] leading-relaxed lp-animate-accordion">
+                    {hint}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {related.length > 0 && (
+        <div className="space-y-2 pt-4 border-t border-[var(--lp-divider)]">
+          <h3 className="lp-type-eyebrow text-[var(--lp-text-subtle)]">Related Problems</h3>
+          <div className="space-y-1.5">
+            {related.map((rel) => (
+              <button
+                key={rel.id}
+                type="button"
+                onClick={() => navigate('problem', { problemSlug: rel.slug })}
+                className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-[var(--lp-radius-md)] bg-[var(--lp-surface-2)] border border-[var(--lp-divider)] hover:border-[var(--lp-accent)] text-xs font-medium text-[var(--lp-text)] transition-colors"
+              >
+                <span className="truncate">{rel.title}</span>
+                <Badge tone={difficultyTone(rel.difficulty)}>{rel.difficulty}</Badge>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+
+  const renderEditorialContent = () => (
     <div className="space-y-4">
-      {/* Compact Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-[#E2E8F0] dark:border-[#1E293B]">
-        <div className="space-y-1 min-w-0">
+      {!editorialRevealed ? (
+        <div className="p-6 rounded-[var(--lp-radius-lg)] border border-[var(--lp-border)] bg-[var(--lp-surface-2)] text-center space-y-3">
+          <Eye className="w-5 h-5 text-[var(--lp-accent)] mx-auto" aria-hidden="true" />
+          <div className="space-y-1">
+            <h3 className="text-sm font-semibold text-[var(--lp-text)]">Editorial hidden</h3>
+            <p className="text-xs text-[var(--lp-text-subtle)] max-w-xs mx-auto">
+              Attempt the problem and inspect the hints first. Reveal the walkthrough when you are ready.
+            </p>
+          </div>
+          <Button
+            variant="secondary"
+            size="sm"
+            leftIcon={<Eye className="w-3.5 h-3.5" />}
+            onClick={() => setEditorialRevealed(true)}
+          >
+            Reveal Editorial
+          </Button>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <span className="lp-type-eyebrow text-[var(--lp-accent)]">Complexity &amp; Approach</span>
+            <Button
+              variant="ghost"
+              size="sm"
+              leftIcon={<EyeOff className="w-3.5 h-3.5" />}
+              onClick={() => setEditorialRevealed(false)}
+            >
+              Hide
+            </Button>
+          </div>
+          <div className="grid grid-cols-2 gap-3 text-xs">
+            <div className="p-3 rounded-[var(--lp-radius-md)] bg-[var(--lp-surface-2)] border border-[var(--lp-divider)]">
+              <div className="text-[var(--lp-text-subtle)]">Time Complexity</div>
+              <div className="font-mono font-semibold text-[var(--lp-text)] mt-1">
+                {problem.resources.timeComplexity}
+              </div>
+            </div>
+            <div className="p-3 rounded-[var(--lp-radius-md)] bg-[var(--lp-surface-2)] border border-[var(--lp-divider)]">
+              <div className="text-[var(--lp-text-subtle)]">Space Complexity</div>
+              <div className="font-mono font-semibold text-[var(--lp-text)] mt-1">
+                {problem.resources.spaceComplexity}
+              </div>
+            </div>
+          </div>
+          <div className="pt-1">
+            <SimpleMarkdown content={problem.resources.editorialMarkdown} />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+
+  const renderNotesContent = () => (
+    <div className="space-y-3">
+      <p className="text-xs text-[var(--lp-text-subtle)]">
+        Record your approach, complexity trade-offs, and edge cases for {problem.title}.
+      </p>
+      <textarea
+        rows={11}
+        value={noteText}
+        onChange={(e) => setNoteText(e.target.value)}
+        placeholder="Write your approach notes, edge cases, or revision reminders..."
+        aria-label="Personal problem notes"
+        className="w-full p-3.5 rounded-[var(--lp-radius-md)] border border-[var(--lp-border)] bg-[var(--lp-surface-2)] text-sm text-[var(--lp-text)] placeholder:text-[var(--lp-text-muted)] focus:outline-none focus:border-[var(--lp-accent)] leading-relaxed"
+      />
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[11px] font-mono text-[var(--lp-text-subtle)] tabular-nums">
+          {noteText.length} chars
+        </span>
+        <Button
+          variant="primary"
+          size="sm"
+          loading={savingNote}
+          leftIcon={<Save className="w-3.5 h-3.5" />}
+          onClick={() => void handleSaveNote()}
+        >
+          {savingNote ? 'Saving...' : 'Save Notes'}
+        </Button>
+      </div>
+    </div>
+  );
+
+  const renderEditorPane = () => (
+    <div className="rounded-[var(--lp-radius-lg)] border border-[var(--lp-border)] bg-[var(--lp-surface-1)] overflow-hidden flex flex-col min-w-0">
+      {/* Editor Toolbar */}
+      <div className="px-3 py-2.5 border-b border-[var(--lp-divider)] bg-[var(--lp-surface-2)] flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <div className="w-36 shrink-0">
+            <Select
+              aria-label="Select programming language"
+              value={language}
+              onChange={(e) => handleLanguageChange(e.target.value as ProgrammingLanguage)}
+              options={[
+                { value: 'cpp', label: 'C++ (GCC)' },
+                { value: 'java', label: 'Java (OpenJDK)' },
+                { value: 'python', label: 'Python 3' },
+                { value: 'javascript', label: 'JavaScript' },
+              ]}
+            />
+          </div>
+
+          {externalMode && (
+            <Badge tone="accent" className="hidden sm:inline-flex">
+              <ExternalLink className="w-3 h-3" aria-hidden="true" />
+              External compiler
+            </Badge>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Button
+            variant="ghost"
+            size="sm"
+            leftIcon={copiedCode ? <Check className="w-3.5 h-3.5 text-[var(--lp-success)]" /> : <Copy className="w-3.5 h-3.5" />}
+            onClick={() => void handleCopyOnly()}
+          >
+            {copiedCode ? 'Copied' : 'Copy'}
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            leftIcon={<RotateCcw className="w-3.5 h-3.5" />}
+            onClick={() => setResetOpen(true)}
+          >
+            <span className="hidden sm:inline">Reset</span>
+          </Button>
           <button
             type="button"
-            onClick={() => navigate('sheets')}
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-[#64748B] dark:text-[#94A3B8] hover:text-[#111827] dark:hover:text-[#F8FAFC]"
+            onClick={() => setFullscreen((f) => !f)}
+            title={fullscreen ? 'Exit fullscreen' : 'Fullscreen editor'}
+            aria-label={fullscreen ? 'Exit fullscreen editor' : 'Expand fullscreen editor'}
+            className="hidden lg:inline-flex p-1.5 rounded-[var(--lp-radius-sm)] border border-[var(--lp-border)] text-[var(--lp-text-secondary)] hover:text-[var(--lp-text)] hover:bg-[var(--lp-surface-3)] transition-colors"
           >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Back to DSA Sheets</span>
+            {fullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
           </button>
-          <h1 className="font-display text-xl sm:text-2xl font-bold tracking-tight truncate">
-            {problem.title}
-          </h1>
-          <div className="flex flex-wrap items-center gap-2 text-xs text-[#64748B] dark:text-[#94A3B8] tabular-nums">
-            <span
-              className={`font-semibold ${
-                problem.difficulty === 'Easy'
-                  ? 'text-[#16A34A]'
-                  : problem.difficulty === 'Medium'
-                  ? 'text-amber-600 dark:text-amber-400'
-                  : 'text-rose-600 dark:text-rose-400'
-              }`}
-            >
-              {problem.difficulty}
+        </div>
+      </div>
+
+      {/* Honest ₹0 Programiz Handoff Bar OR Judge0 Execution Bar */}
+      <div className="px-3 py-2 border-b border-[var(--lp-divider)] bg-[var(--lp-surface-1)] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        {externalMode ? (
+          <>
+            <p className="text-[11px] text-[var(--lp-text-subtle)] leading-snug">
+              Run in <strong className="text-[var(--lp-text)]">Programiz</strong> — problem and progress stay in Launchpad. External runs are not auto-verified.
+            </p>
+            <div className="flex items-center gap-2 shrink-0">
+              <Button
+                variant="secondary"
+                size="sm"
+                leftIcon={<ExternalLink className="w-3.5 h-3.5" />}
+                onClick={openExternalCompiler}
+                title={`Open Programiz ${LANGUAGE_LABELS[language]} compiler`}
+              >
+                Open Compiler
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                leftIcon={<Copy className="w-3.5 h-3.5" />}
+                onClick={() => void handleCopyAndOpenCompiler()}
+                title={`Copy code and open Programiz ${LANGUAGE_LABELS[language]} compiler (Cmd/Ctrl+Enter)`}
+              >
+                Copy Code &amp; Open Compiler
+              </Button>
+            </div>
+          </>
+        ) : (
+          <>
+            <span className="text-[11px] text-[var(--lp-text-subtle)] font-mono">
+              Isolated sandbox ready · ⌘/Ctrl+Enter Run · ⌘/Ctrl+Shift+Enter Submit
             </span>
-            <span>·</span>
-            <span>{problem.topicTags.join(' / ')}</span>
-            <span>·</span>
-            <span className="font-mono">Attempts: {localAttempts}</span>
+            <div className="flex items-center gap-2 shrink-0">
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={running || submitting}
+                leftIcon={<Play className="w-3.5 h-3.5 text-[var(--lp-success)]" />}
+                onClick={() => void handleRunCode()}
+              >
+                {running ? 'Running...' : 'Run'}
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                disabled={running || submitting}
+                leftIcon={<Send className="w-3.5 h-3.5" />}
+                onClick={() => void handleSubmitSolution()}
+              >
+                {submitting ? 'Submitting...' : 'Submit'}
+              </Button>
+            </div>
+          </>
+        )}
+      </div>
+
+      {clipboardError && (
+        <div
+          role="alert"
+          className="px-3.5 py-2 border-b border-[var(--lp-warning)]/30 bg-[var(--lp-warning)]/10 text-xs text-[var(--lp-warning)]"
+        >
+          {clipboardError}
+        </div>
+      )}
+
+      {/* Code Editor */}
+      <CodeEditor
+        value={code}
+        onChange={handleCodeChange}
+        onKeyDown={handleEditorKeyDown}
+        language={LANGUAGE_LABELS[language]}
+        ariaLabel={`${LANGUAGE_LABELS[language]} code editor`}
+        minHeight={fullscreen ? 460 : 380}
+        className="border-0 rounded-none"
+        statusRight={
+          externalMode
+            ? `Draft saved locally (${LANGUAGE_LABELS[language]})`
+            : 'Draft auto-saved locally'
+        }
+      />
+
+      {/* Footer Scratchpad (External Mode) OR Run/Submit Console (Judge0 Mode) */}
+      {externalMode ? (
+        <div className="border-t border-[var(--lp-divider)] bg-[var(--lp-surface-2)]/60 p-3.5 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[11px] font-mono uppercase tracking-wider text-[var(--lp-text-subtle)]">
+              Sample Input Scratchpad
+            </span>
+            <span className="text-[11px] text-[var(--lp-text-subtle)]">
+              For pasting into Programiz · Not executed inside Launchpad
+            </span>
+          </div>
+          <textarea
+            rows={2}
+            value={stdin}
+            onChange={(e) => setStdin(e.target.value)}
+            placeholder="Optional input notes for external testing..."
+            aria-label="Sample input scratchpad"
+            className="w-full p-2.5 rounded-[var(--lp-radius-md)] border border-[var(--lp-border)] bg-[var(--lp-surface-1)] font-mono text-xs text-[var(--lp-text)] placeholder:text-[var(--lp-text-muted)] focus:outline-none focus:border-[var(--lp-accent)]"
+          />
+        </div>
+      ) : (
+        <div className="border-t border-[var(--lp-divider)]">
+          <div className="px-3 py-2 border-b border-[var(--lp-divider)] bg-[var(--lp-surface-2)] flex items-center justify-between gap-2">
+            <Tabs
+              items={[
+                { id: 'input', label: 'Custom Input' },
+                { id: 'output', label: 'Output & Verdict' },
+              ]}
+              value={consoleTab}
+              onChange={(v) => setConsoleTab(v as 'input' | 'output')}
+            />
+          </div>
+
+          <div className="p-4">
+            {consoleTab === 'input' && (
+              <textarea
+                rows={3}
+                value={stdin}
+                onChange={(e) => setStdin(e.target.value)}
+                placeholder="Optional stdin lines passed to your program..."
+                className="w-full p-2.5 rounded-[var(--lp-radius-md)] border border-[var(--lp-border)] bg-[var(--lp-surface-2)] font-mono text-xs text-[var(--lp-text)] focus:outline-none focus:border-[var(--lp-accent)]"
+              />
+            )}
+
+            {consoleTab === 'output' && (
+              <div className="space-y-3 text-xs">
+                {(running || submitting) && (
+                  <div className="text-[var(--lp-text-subtle)]">
+                    {submitting
+                      ? 'Evaluating against test cases...'
+                      : 'Running code in isolated sandbox...'}
+                  </div>
+                )}
+
+                {execError && (
+                  <div className="p-3 rounded-[var(--lp-radius-md)] border border-[var(--lp-warning)]/30 bg-[var(--lp-warning)]/10 text-[var(--lp-warning)]">
+                    {execError}
+                  </div>
+                )}
+
+                {submitResult && (
+                  <div className="p-4 rounded-[var(--lp-radius-md)] bg-[var(--lp-surface-2)] border border-[var(--lp-border)] space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <Badge tone={verdictTone(submitResult.verdict)}>
+                        {submitResult.verdict === 'ACCEPTED' ? (
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                        ) : (
+                          <XCircle className="w-3.5 h-3.5" />
+                        )}
+                        {submitResult.verdict.replace(/_/g, ' ')}
+                      </Badge>
+                      <span className="font-mono text-[var(--lp-text-subtle)] tabular-nums">
+                        {submitResult.passedTests} / {submitResult.totalTests} tests passed
+                      </span>
+                    </div>
+                    {submitResult.error && (
+                      <pre className="p-2.5 rounded-[var(--lp-radius-sm)] bg-[var(--lp-danger)]/10 text-[var(--lp-danger)] font-mono text-[11px] whitespace-pre-wrap">
+                        {submitResult.error}
+                      </pre>
+                    )}
+                  </div>
+                )}
+
+                {runResult && (
+                  <div className="p-4 rounded-[var(--lp-radius-md)] bg-[var(--lp-surface-2)] border border-[var(--lp-border)] space-y-2 font-mono">
+                    <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--lp-divider)]">
+                      <Badge tone={verdictTone(runResult.verdict)}>
+                        {runResult.statusDescription}
+                      </Badge>
+                      <span className="text-[var(--lp-text-subtle)] tabular-nums">
+                        {runResult.timeMs !== null ? `${runResult.timeMs} ms` : '—'} ·{' '}
+                        {runResult.memoryKb !== null ? `${runResult.memoryKb} KB` : '—'}
+                      </span>
+                    </div>
+                    {runResult.compileOutput && (
+                      <div>
+                        <div className="text-[var(--lp-warning)] font-semibold">Compilation Output:</div>
+                        <pre className="whitespace-pre-wrap mt-1 text-[var(--lp-danger)]">
+                          {runResult.compileOutput}
+                        </pre>
+                      </div>
+                    )}
+                    {runResult.stderr && (
+                      <div>
+                        <div className="text-[var(--lp-danger)] font-semibold">Stderr:</div>
+                        <pre className="whitespace-pre-wrap mt-1 text-[var(--lp-danger)]">
+                          {runResult.stderr}
+                        </pre>
+                      </div>
+                    )}
+                    <div>
+                      <div className="text-[var(--lp-text-subtle)] font-semibold">Stdout:</div>
+                      <pre className="whitespace-pre-wrap mt-1 text-[var(--lp-text)]">
+                        {runResult.stdout || '(empty output)'}
+                      </pre>
+                    </div>
+                  </div>
+                )}
+
+                {!running && !submitting && !execError && !runResult && !submitResult && (
+                  <p className="text-[var(--lp-text-subtle)]">
+                    Click <strong>Run</strong> to test with custom input or <strong>Submit</strong> to evaluate against hidden test cases.
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+
+  return (
+    <PageContainer width="full" className="space-y-4">
+      {/* Studio Header */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-4 border-b border-[var(--lp-divider)]">
+        <div className="space-y-1.5 min-w-0">
+          <button
+            type="button"
+            onClick={() => navigate('practice')}
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--lp-text-subtle)] hover:text-[var(--lp-text)] transition-colors"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Back to Practice Arena</span>
+          </button>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="lp-type-page-title truncate">{problem.title}</h1>
+            <Badge tone={difficultyTone(problem.difficulty)}>{problem.difficulty}</Badge>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--lp-text-subtle)] tabular-nums">
+            <span>{problem.topicTags.join(' · ')}</span>
+            {localAttempts > 0 && (
+              <>
+                <span>·</span>
+                <span className="font-mono">Attempts: {localAttempts}</span>
+              </>
+            )}
           </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <Button
+            variant={isBookmarked ? 'secondary' : 'ghost'}
+            size="sm"
+            leftIcon={
+              <Bookmark
+                className={`w-3.5 h-3.5 ${isBookmarked ? 'text-[var(--lp-accent)]' : ''}`}
+                fill={isBookmarked ? 'currentColor' : 'none'}
+              />
+            }
             onClick={() => void toggleBookmark(problem.id)}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors whitespace-nowrap ${
-              isBookmarked
-                ? 'border-[#635BFF] bg-[#635BFF]/10 text-[#635BFF]'
-                : 'border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#111827]'
-            }`}
           >
-            <Bookmark className="w-3.5 h-3.5" />
-            <span>{isBookmarked ? 'Bookmarked' : 'Bookmark'}</span>
-          </button>
-          <button
-            type="button"
+            {isBookmarked ? 'Bookmarked' : 'Bookmark'}
+          </Button>
+          <Button
+            variant={isSolved ? 'secondary' : 'primary'}
+            size="sm"
+            leftIcon={
+              <CheckCircle2
+                className={`w-3.5 h-3.5 ${isSolved ? 'text-[var(--lp-success)]' : ''}`}
+              />
+            }
             onClick={() => void toggleProblemSolved(problem.id, !isSolved)}
             title={
               externalMode
                 ? 'Manually mark this problem as solved (not auto-verified)'
-                : 'Mark problem as solved'
+                : 'Toggle solved status'
             }
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
-              isSolved
-                ? 'bg-[#16A34A] text-white'
-                : 'bg-[#635BFF] hover:bg-[#5249F5] text-white'
-            }`}
           >
-            <CheckCircle2 className="w-3.5 h-3.5" />
-            <span>
-              {isSolved
-                ? externalMode
-                  ? 'Solved (Manual)'
-                  : 'Solved'
-                : 'Mark Solved'}
-            </span>
-          </button>
+            {isSolved ? (externalMode ? 'Solved (Manual)' : 'Solved') : 'Mark Solved'}
+          </Button>
         </div>
       </div>
 
-      {/* Unobtrusive External Compiler Note (₹0 Programiz mode) */}
-      {externalMode && (
-        <div className="px-3.5 py-2.5 rounded-lg bg-[#F8FAFC] dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-[#475569] dark:text-[#CBD5E1]">
-          <span>
-            Run your code using <strong>Programiz</strong>. Your problem description and progress remain in Launchpad.
-          </span>
-          <span className="text-[11px] text-[#64748B] shrink-0">
-            External runs are not auto-verified · use Mark Solved to track completion
-          </span>
-        </div>
-      )}
+      {/* Mobile View Switcher (Problem | Code | Notes) */}
+      <div className="lg:hidden">
+        <SegmentedControl
+          value={mobilePane}
+          onChange={(v) => setMobilePane(v as 'problem' | 'code' | 'notes')}
+          ariaLabel="Workspace pane"
+          items={[
+            { id: 'problem', label: 'Problem' },
+            { id: 'code', label: 'Code' },
+            { id: 'notes', label: 'Notes' },
+          ]}
+          className="w-full"
+        />
+      </div>
 
-      {/* Split Workspace */}
-      <div className={`grid gap-4 items-start ${fullscreen ? 'grid-cols-1' : 'lg:grid-cols-12'}`}>
-        {/* Left: Description, Editorial & Notes */}
-        {!fullscreen && (
-          <div className="lg:col-span-5 rounded-xl bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B] overflow-hidden">
-            <div className="flex border-b border-[#E2E8F0] dark:border-[#1E293B] bg-[#F8FAFC] dark:bg-[#0B0F19]">
-              {(['description', 'editorial', 'notes'] as const).map((tab) => (
-                <button
-                  key={tab}
-                  type="button"
-                  onClick={() => setLeftTab(tab)}
-                  className={`flex-1 py-2.5 px-3 text-xs font-semibold capitalize border-b-2 transition-colors ${
-                    leftTab === tab
-                      ? 'border-[#635BFF] text-[#635BFF] bg-white dark:bg-[#111827]'
-                      : 'border-transparent text-[#64748B] dark:text-[#94A3B8]'
-                  }`}
-                >
-                  {tab === 'notes' ? 'Notes' : tab}
-                </button>
-              ))}
+      {/* Mobile Content */}
+      <div className="lg:hidden">
+        {mobilePane === 'problem' && (
+          <div className="rounded-[var(--lp-radius-lg)] border border-[var(--lp-border)] bg-[var(--lp-surface-1)] overflow-hidden">
+            <div className="px-4 py-2 border-b border-[var(--lp-divider)] bg-[var(--lp-surface-2)]">
+              <Tabs
+                items={[
+                  { id: 'problem', label: 'Statement' },
+                  { id: 'editorial', label: 'Editorial' },
+                ]}
+                value={leftTab === 'editorial' ? 'editorial' : 'problem'}
+                onChange={(v) => setLeftTab(v as 'problem' | 'editorial')}
+              />
             </div>
-
-            <div className="p-5 space-y-5 max-h-[72vh] overflow-y-auto">
-              {leftTab === 'description' && (
-                <>
-                  <p className="text-sm leading-relaxed text-[#111827] dark:text-[#F8FAFC] whitespace-pre-line">
-                    {problem.statement}
-                  </p>
-
-                  <div className="space-y-2.5">
-                    <div className="text-xs font-semibold text-[#64748B] dark:text-[#94A3B8]">
-                      Examples
-                    </div>
-                    {problem.examples.map((ex, idx) => (
-                      <div
-                        key={idx}
-                        className="p-3 rounded-lg bg-[#F8FAFC] dark:bg-[#0B0F19] border border-[#E2E8F0] dark:border-[#1E293B] font-mono text-xs space-y-1"
-                      >
-                        <div>
-                          <span className="text-[#64748B]">Input: </span>
-                          <span>{ex.input}</span>
-                        </div>
-                        <div>
-                          <span className="text-[#64748B]">Output: </span>
-                          <span className="text-[#16A34A] font-semibold">{ex.output}</span>
-                        </div>
-                        {ex.explanation && (
-                          <div className="text-[#64748B] pt-1 font-sans">{ex.explanation}</div>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <div className="text-xs font-semibold text-[#64748B] dark:text-[#94A3B8]">
-                      Constraints
-                    </div>
-                    <ul className="list-disc pl-5 space-y-1 text-xs font-mono text-[#64748B] dark:text-[#94A3B8]">
-                      {problem.constraints.map((c, i) => (
-                        <li key={i}>{c}</li>
-                      ))}
-                    </ul>
-                  </div>
-
-                  {problem.hints.length > 0 && (
-                    <div className="space-y-2 pt-2 border-t border-[#E2E8F0] dark:border-[#1E293B]">
-                      <div className="text-xs font-semibold text-[#64748B] dark:text-[#94A3B8]">
-                        Hints
-                      </div>
-                      {problem.hints.map((hint, idx) => (
-                        <div
-                          key={idx}
-                          className="rounded-lg border border-[#E2E8F0] dark:border-[#1E293B] overflow-hidden"
-                        >
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setOpenHints((prev) => ({ ...prev, [idx]: !prev[idx] }))
-                            }
-                            className="w-full px-3 py-2 flex items-center justify-between text-xs font-medium hover:bg-[#F8FAFC] dark:hover:bg-[#1E293B]/40"
-                          >
-                            <span className="inline-flex items-center gap-1.5">
-                              <Lightbulb className="w-3.5 h-3.5 text-amber-500" />
-                              Hint {idx + 1}
-                            </span>
-                            {openHints[idx] ? (
-                              <ChevronDown className="w-3.5 h-3.5" />
-                            ) : (
-                              <ChevronRight className="w-3.5 h-3.5" />
-                            )}
-                          </button>
-                          {openHints[idx] && (
-                            <div className="px-3 pb-3 pt-1 text-xs text-[#64748B] dark:text-[#94A3B8]">
-                              {hint}
-                            </div>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  {related.length > 0 && (
-                    <div className="space-y-2 pt-2 border-t border-[#E2E8F0] dark:border-[#1E293B]">
-                      <div className="text-xs font-semibold text-[#64748B] dark:text-[#94A3B8]">
-                        Related Problems
-                      </div>
-                      <div className="space-y-1.5">
-                        {related.map((rel) => (
-                          <button
-                            key={rel.id}
-                            type="button"
-                            onClick={() => navigate('problem', { problemSlug: rel.slug })}
-                            className="w-full flex items-center justify-between px-3 py-2 rounded-lg bg-[#F8FAFC] dark:bg-[#0B0F19] hover:border-[#635BFF] border border-[#E2E8F0] dark:border-[#1E293B] text-xs font-medium transition-colors"
-                          >
-                            <span>{rel.title}</span>
-                            <span className="text-[#64748B]">{rel.difficulty}</span>
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </>
-              )}
-
-              {leftTab === 'editorial' && (
-                <div className="space-y-4">
-                  <div className="grid grid-cols-2 gap-3 text-xs">
-                    <div className="p-3 rounded-lg bg-[#F8FAFC] dark:bg-[#0B0F19] border border-[#E2E8F0] dark:border-[#1E293B]">
-                      <div className="text-[#64748B]">Time Complexity</div>
-                      <div className="font-mono font-semibold mt-1">{problem.resources.timeComplexity}</div>
-                    </div>
-                    <div className="p-3 rounded-lg bg-[#F8FAFC] dark:bg-[#0B0F19] border border-[#E2E8F0] dark:border-[#1E293B]">
-                      <div className="text-[#64748B]">Space Complexity</div>
-                      <div className="font-mono font-semibold mt-1">{problem.resources.spaceComplexity}</div>
-                    </div>
-                  </div>
-                  <div>
-                    <h3 className="font-display text-sm font-semibold mb-1.5">Approach Walkthrough</h3>
-                    <p className="text-sm text-[#475569] dark:text-[#CBD5E1] leading-relaxed whitespace-pre-line">
-                      {problem.resources.editorialMarkdown}
-                    </p>
-                  </div>
-                </div>
-              )}
-
-              {leftTab === 'notes' && (
-                <div className="space-y-3">
-                  <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">
-                    Record key insights or edge cases for {problem.title}.
-                  </p>
-                  <textarea
-                    rows={10}
-                    value={noteText}
-                    onChange={(e) => setNoteText(e.target.value)}
-                    placeholder="Write your approach notes here..."
-                    className="w-full p-3 rounded-lg border border-[#E2E8F0] dark:border-[#1E293B] bg-[#F8FAFC] dark:bg-[#0B0F19] text-sm focus:outline-none focus:border-[#635BFF]"
-                  />
-                  <button
-                    type="button"
-                    disabled={savingNote}
-                    onClick={() => void handleSaveNote()}
-                    className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#635BFF] hover:bg-[#5249F5] text-white text-xs font-semibold disabled:opacity-60"
-                  >
-                    <Save className="w-3.5 h-3.5" />
-                    <span>{savingNote ? 'Saving...' : 'Save Notes'}</span>
-                  </button>
-                </div>
-              )}
+            <div className="p-4">
+              {leftTab === 'editorial' ? renderEditorialContent() : renderProblemContent()}
             </div>
           </div>
         )}
-
-        {/* Right: Coding Workspace */}
-        <div
-          className={`${fullscreen ? 'col-span-1' : 'lg:col-span-7'} rounded-xl bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B] overflow-hidden flex flex-col`}
-        >
-          {/* Editor Toolbar */}
-          <div className="px-3 py-2.5 border-b border-[#E2E8F0] dark:border-[#1E293B] bg-[#F8FAFC] dark:bg-[#0B0F19] flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <select
-                value={language}
-                onChange={(e) => handleLanguageChange(e.target.value as ProgrammingLanguage)}
-                aria-label="Select programming language"
-                className="px-2.5 py-1.5 rounded-lg border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#111827] text-xs font-semibold focus:outline-none focus:border-[#635BFF]"
-              >
-                <option value="cpp">C++ (GCC)</option>
-                <option value="java">Java (OpenJDK)</option>
-                <option value="python">Python 3</option>
-                <option value="javascript">JavaScript</option>
-              </select>
-              {externalMode && (
-                <span className="hidden md:inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[#635BFF]/10 text-[#635BFF] dark:text-[#A5A0FF] text-[11px] font-medium">
-                  <ExternalLink className="w-3 h-3" />
-                  <span>Programiz</span>
-                </span>
-              )}
-              <button
-                type="button"
-                onClick={handleReset}
-                title="Reset to starter code"
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#E2E8F0] dark:border-[#1E293B] text-xs text-[#64748B] hover:text-[#111827] dark:hover:text-[#F8FAFC]"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Reset</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setFullscreen((f) => !f)}
-                title={fullscreen ? 'Exit fullscreen' : 'Fullscreen editor'}
-                aria-label={fullscreen ? 'Exit fullscreen editor' : 'Expand fullscreen editor'}
-                className="p-1.5 rounded-lg border border-[#E2E8F0] dark:border-[#1E293B] text-[#64748B] hover:text-[#111827] dark:hover:text-[#F8FAFC]"
-              >
-                {fullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
-              </button>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              {externalMode ? (
-                <>
-                  <button
-                    type="button"
-                    onClick={openExternalCompiler}
-                    title={`Open Programiz ${LANGUAGE_LABELS[language]} compiler in a new tab`}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#111827] hover:border-[#635BFF] text-xs font-semibold transition-colors whitespace-nowrap"
-                  >
-                    <ExternalLink className="w-3.5 h-3.5 text-[#64748B]" />
-                    <span className="hidden sm:inline">Open External Compiler</span>
-                    <span className="sm:hidden">Open</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleCopyAndOpenCompiler()}
-                    title={`Copy code and open Programiz ${LANGUAGE_LABELS[language]} compiler`}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#635BFF] hover:bg-[#5249F5] text-white text-xs font-semibold transition-colors whitespace-nowrap"
-                  >
-                    <Copy className="w-3.5 h-3.5" />
-                    <span>Copy Code &amp; Open Compiler</span>
-                  </button>
-                </>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    disabled={running || submitting}
-                    onClick={() => void handleRunCode()}
-                    title="Run against custom stdin (Cmd/Ctrl + Enter)"
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#111827] hover:border-[#635BFF] disabled:opacity-60 text-xs font-semibold transition-colors whitespace-nowrap"
-                  >
-                    <Play className="w-3.5 h-3.5 text-[#16A34A]" />
-                    <span>{running ? 'Running...' : 'Run'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={running || submitting}
-                    onClick={() => void handleSubmitSolution()}
-                    title="Evaluate against hidden test cases (Cmd/Ctrl + Shift + Enter)"
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#635BFF] hover:bg-[#5249F5] disabled:opacity-60 text-white text-xs font-semibold transition-colors whitespace-nowrap"
-                  >
-                    <Send className="w-3.5 h-3.5" />
-                    <span>{submitting ? 'Submitting...' : 'Submit'}</span>
-                  </button>
-                </>
-              )}
-            </div>
+        {mobilePane === 'code' && renderEditorPane()}
+        {mobilePane === 'notes' && (
+          <div className="rounded-[var(--lp-radius-lg)] border border-[var(--lp-border)] bg-[var(--lp-surface-1)] p-4">
+            {renderNotesContent()}
           </div>
-
-          {/* Code Editor with Line-Number Gutter */}
-          <div className="flex bg-[#0F172A] text-slate-100 font-mono text-[13px] leading-[1.6] overflow-hidden">
-            <div
-              aria-hidden="true"
-              className="select-none py-4 pl-3 pr-2.5 text-right text-slate-500 border-r border-slate-800 bg-[#0B1220] shrink-0"
-            >
-              {Array.from({ length: lineCount }, (_, i) => (
-                <div key={i + 1}>{i + 1}</div>
-              ))}
-            </div>
-            <textarea
-              ref={editorRef}
-              value={code}
-              onChange={(e) => handleCodeChange(e.target.value)}
-              onKeyDown={handleEditorKeyDown}
-              spellCheck={false}
-              rows={Math.max(16, Math.min(28, lineCount + 2))}
-              aria-label="Code editor"
-              className="flex-1 w-full py-4 px-3.5 bg-transparent text-slate-100 focus:outline-none resize-y min-h-[340px] leading-[1.6]"
-            />
-          </div>
-
-          {/* Console Tabs: Custom Input | Output */}
-          <div className="border-t border-[#E2E8F0] dark:border-[#1E293B]">
-            <div className="flex items-center justify-between px-3 border-b border-[#E2E8F0] dark:border-[#1E293B] bg-[#F8FAFC] dark:bg-[#0B0F19]">
-              <div className="flex">
-                <button
-                  type="button"
-                  onClick={() => setConsoleTab('input')}
-                  className={`px-3 py-2 text-xs font-semibold border-b-2 transition-colors ${
-                    consoleTab === 'input'
-                      ? 'border-[#635BFF] text-[#635BFF]'
-                      : 'border-transparent text-[#64748B]'
-                  }`}
-                >
-                  Custom Input
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setConsoleTab('output')}
-                  className={`px-3 py-2 text-xs font-semibold border-b-2 transition-colors ${
-                    consoleTab === 'output'
-                      ? 'border-[#635BFF] text-[#635BFF]'
-                      : 'border-transparent text-[#64748B]'
-                  }`}
-                >
-                  Output &amp; Results
-                </button>
-              </div>
-              <span className="text-[11px] text-[#94A3B8] hidden sm:inline">
-                {externalMode
-                  ? 'Draft auto-saved locally per language'
-                  : 'Draft auto-saved · ⌘/Ctrl+Enter to Run'}
-              </span>
-            </div>
-
-            <div className="p-4">
-              {consoleTab === 'input' && (
-                <textarea
-                  rows={3}
-                  value={stdin}
-                  onChange={(e) => setStdin(e.target.value)}
-                  placeholder="Optional stdin lines passed to your program..."
-                  className="w-full p-2.5 rounded-lg border border-[#E2E8F0] dark:border-[#1E293B] bg-[#F8FAFC] dark:bg-[#0B0F19] font-mono text-xs focus:outline-none focus:border-[#635BFF]"
-                />
-              )}
-
-              {consoleTab === 'output' && (
-                <div className="space-y-3 text-xs">
-                  {(running || submitting) && (
-                    <div className="text-[#64748B]">
-                      {submitting
-                        ? 'Evaluating against test cases...'
-                        : 'Running code in isolated sandbox...'}
-                    </div>
-                  )}
-
-                  {execError && (
-                    <div className="p-3 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 text-amber-800 dark:text-amber-300">
-                      {execError}
-                    </div>
-                  )}
-
-                  {submitResult && (
-                    <div className="p-4 rounded-lg bg-[#F8FAFC] dark:bg-[#0B0F19] border border-[#E2E8F0] dark:border-[#1E293B] space-y-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <span
-                          className={`inline-flex items-center gap-1.5 font-display text-sm font-bold ${verdictStyle(submitResult.verdict)}`}
-                        >
-                          {submitResult.verdict === 'ACCEPTED' ? (
-                            <CheckCircle2 className="w-4 h-4" />
-                          ) : (
-                            <XCircle className="w-4 h-4" />
-                          )}
-                          <span>{submitResult.verdict.replace(/_/g, ' ')}</span>
-                        </span>
-                        <span className="font-mono text-[#64748B] tabular-nums">
-                          {submitResult.passedTests} / {submitResult.totalTests} tests passed
-                        </span>
-                      </div>
-                      {submitResult.error && (
-                        <pre className="p-2.5 rounded bg-rose-50 dark:bg-rose-950/30 text-rose-700 dark:text-rose-300 font-mono text-[11px] whitespace-pre-wrap">
-                          {submitResult.error}
-                        </pre>
-                      )}
-                    </div>
-                  )}
-
-                  {runResult && (
-                    <div className="p-4 rounded-lg bg-[#F8FAFC] dark:bg-[#0B0F19] border border-[#E2E8F0] dark:border-[#1E293B] space-y-2 font-mono">
-                      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#E2E8F0] dark:border-[#1E293B]">
-                        <span className={`font-semibold ${verdictStyle(runResult.verdict)}`}>
-                          {runResult.statusDescription}
-                        </span>
-                        <span className="text-[#64748B] tabular-nums">
-                          {runResult.timeMs !== null ? `${runResult.timeMs} ms` : '—'} ·{' '}
-                          {runResult.memoryKb !== null ? `${runResult.memoryKb} KB` : '—'}
-                        </span>
-                      </div>
-                      {runResult.compileOutput && (
-                        <div>
-                          <div className="text-amber-600 dark:text-amber-400 font-semibold">
-                            Compilation Output:
-                          </div>
-                          <pre className="whitespace-pre-wrap mt-1 text-rose-600 dark:text-rose-400">
-                            {runResult.compileOutput}
-                          </pre>
-                        </div>
-                      )}
-                      {runResult.stderr && (
-                        <div>
-                          <div className="text-rose-600 dark:text-rose-400 font-semibold">Stderr:</div>
-                          <pre className="whitespace-pre-wrap mt-1 text-rose-600 dark:text-rose-400">
-                            {runResult.stderr}
-                          </pre>
-                        </div>
-                      )}
-                      <div>
-                        <div className="text-[#64748B] font-semibold">Stdout:</div>
-                        <pre className="whitespace-pre-wrap mt-1 text-[#111827] dark:text-[#F8FAFC]">
-                          {runResult.stdout || '(empty output)'}
-                        </pre>
-                      </div>
-                    </div>
-                  )}
-
-                  {!running && !submitting && !execError && !runResult && !submitResult && (
-                    <div className="text-[#64748B]">
-                      Click <strong>Run</strong> to test with custom input or <strong>Submit</strong> to evaluate against hidden test cases.
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
+        )}
       </div>
-    </div>
+
+      {/* Desktop Resizable Split IDE */}
+      <div
+        ref={splitContainerRef}
+        className="hidden lg:flex items-stretch gap-0 min-h-[600px]"
+      >
+        {!fullscreen && (
+          <>
+            <div
+              className="rounded-[var(--lp-radius-lg)] border border-[var(--lp-border)] bg-[var(--lp-surface-1)] overflow-hidden flex flex-col min-w-0 shrink-0"
+              style={{ width: `${splitPct}%` }}
+            >
+              <div className="px-4 pt-2 border-b border-[var(--lp-divider)] bg-[var(--lp-surface-2)]">
+                <Tabs
+                  items={[
+                    { id: 'problem', label: 'Problem' },
+                    { id: 'editorial', label: 'Editorial' },
+                    { id: 'notes', label: 'Notes' },
+                  ]}
+                  value={leftTab}
+                  onChange={(v) => setLeftTab(v as 'problem' | 'editorial' | 'notes')}
+                />
+              </div>
+              <div className="p-5 overflow-y-auto flex-1 max-h-[74vh]">
+                {leftTab === 'problem' && renderProblemContent()}
+                {leftTab === 'editorial' && renderEditorialContent()}
+                {leftTab === 'notes' && renderNotesContent()}
+              </div>
+            </div>
+
+            <div
+              role="separator"
+              tabIndex={0}
+              aria-orientation="vertical"
+              aria-label="Resize problem and editor panes"
+              aria-valuemin={35}
+              aria-valuemax={58}
+              aria-valuenow={Math.round(splitPct)}
+              onPointerDown={() => {
+                draggingRef.current = true;
+                document.body.style.userSelect = 'none';
+                document.body.style.cursor = 'col-resize';
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'ArrowLeft') {
+                  e.preventDefault();
+                  setSplitPct((p) => {
+                    const next = Math.max(35, p - 2);
+                    writeStorage(SPLIT_STORAGE_KEY, String(next));
+                    return next;
+                  });
+                } else if (e.key === 'ArrowRight') {
+                  e.preventDefault();
+                  setSplitPct((p) => {
+                    const next = Math.min(58, p + 2);
+                    writeStorage(SPLIT_STORAGE_KEY, String(next));
+                    return next;
+                  });
+                }
+              }}
+              className="group w-3 shrink-0 flex items-center justify-center cursor-col-resize focus:outline-none"
+            >
+              <div className="w-[3px] h-16 rounded-full bg-[var(--lp-border)] group-hover:bg-[var(--lp-accent)] group-focus:bg-[var(--lp-accent)] transition-colors" />
+            </div>
+          </>
+        )}
+
+        <div className="flex-1 min-w-0">{renderEditorPane()}</div>
+      </div>
+
+      {/* Confirmation Dialog for Reset */}
+      <ConfirmationDialog
+        open={resetOpen}
+        title={`Reset ${LANGUAGE_LABELS[language]} editor?`}
+        description="This replaces your current draft for this language with the starter template. Drafts for other languages stay saved."
+        confirmLabel="Reset Editor"
+        cancelLabel="Keep Code"
+        destructive
+        onClose={() => setResetOpen(false)}
+        onConfirm={confirmReset}
+      />
+    </PageContainer>
   );
 }

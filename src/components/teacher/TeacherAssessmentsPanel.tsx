@@ -2,6 +2,14 @@ import { useEffect, useMemo, useState } from 'react';
 import { BarChart3, CheckCircle2, Eye, Plus, ShieldAlert } from 'lucide-react';
 import { useApp } from '../../context/AppContext.tsx';
 import { apiFetch } from '../../lib/api.ts';
+import {
+  Badge,
+  Button,
+  EmptyState,
+  Input,
+  Select,
+  Skeleton,
+} from '../ui/index.ts';
 
 interface BatchOption {
   id: string;
@@ -122,14 +130,18 @@ export function TeacherAssessmentsPanel({ batches }: { batches: BatchOption[] })
   }, [tests]);
 
   const maxTotalMarks = selectedIds.length * marksPerQ;
+  const validationErrors: string[] = [];
+  if (title.trim().length < 2) validationErrors.push('Enter an examination title (min 2 characters).');
+  if (selectedIds.length === 0) validationErrors.push('Select at least 1 question.');
+  if (passingMarks > maxTotalMarks) validationErrors.push('Passing marks exceed total marks.');
 
   const toggleQ = (id: string) => {
     setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   };
 
   const handleCreate = async (status: 'DRAFT' | 'PUBLISHED') => {
-    if (!title.trim() || selectedIds.length === 0) {
-      showToast('Enter a title and select at least one question.', 'error');
+    if (validationErrors.length > 0) {
+      showToast(validationErrors[0], 'error');
       return;
     }
     setSubmitting(true);
@@ -157,7 +169,10 @@ export function TeacherAssessmentsPanel({ batches }: { batches: BatchOption[] })
       setStep(1);
       setMode('list');
       await loadTests();
-      showToast(status === 'PUBLISHED' ? 'Examination published.' : 'Examination saved as DRAFT.', 'success');
+      showToast(
+        status === 'PUBLISHED' ? 'Examination published.' : 'Examination saved as DRAFT.',
+        'success'
+      );
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to create examination.', 'error');
     } finally {
@@ -201,7 +216,7 @@ export function TeacherAssessmentsPanel({ batches }: { batches: BatchOption[] })
 
   return (
     <div className="space-y-5">
-      {/* Live PostgreSQL Dashboard Stats */}
+      {/* Live PostgreSQL Stats */}
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
         {[
           ['Total Exams', stats.total],
@@ -210,104 +225,147 @@ export function TeacherAssessmentsPanel({ batches }: { batches: BatchOption[] })
           ['Archived', stats.archived],
           ['Total Attempts', stats.attempts],
         ].map(([label, val]) => (
-          <div key={String(label)} className="p-4 rounded-xl bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B]">
-            <div className="text-[11px] text-[#64748B]">{label}</div>
-            <div className="font-display text-xl font-bold mt-1 tabular-nums">{val}</div>
+          <div
+            key={String(label)}
+            className="p-4 rounded-[var(--lp-radius-lg)] border border-[var(--lp-border)] bg-[var(--lp-surface-1)]"
+          >
+            <div className="lp-type-eyebrow text-[var(--lp-text-subtle)]">{label}</div>
+            <div className="font-display text-xl font-semibold mt-1 tabular-nums">{val}</div>
           </div>
         ))}
       </div>
 
-      {/* Mode Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex gap-1.5">
-          <button
-            type="button"
-            onClick={() => setMode('list')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold border ${
-              mode === 'list' ? 'bg-[#635BFF] text-white border-[#635BFF]' : 'bg-white dark:bg-[#111827] border-[#E2E8F0] dark:border-[#1E293B]'
-            }`}
-          >
-            All Examinations
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setMode('create');
-              setStep(1);
-            }}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#635BFF] text-white text-xs font-semibold"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            Create Examination
-          </button>
-        </div>
+      {/* Action Bar */}
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          variant={mode === 'list' ? 'secondary' : 'ghost'}
+          size="sm"
+          onClick={() => setMode('list')}
+        >
+          All Examinations
+        </Button>
+        <Button
+          variant="primary"
+          size="sm"
+          leftIcon={<Plus className="w-3.5 h-3.5" />}
+          onClick={() => {
+            setMode('create');
+            setStep(1);
+          }}
+        >
+          Create Examination
+        </Button>
       </div>
 
       {/* LIST VIEW */}
       {mode === 'list' && (
         <div className="space-y-3">
-          {loading && <div className="text-xs text-[#64748B]">Loading examinations from PostgreSQL...</div>}
-          {!loading && tests.length === 0 && (
-            <div className="p-6 rounded-xl bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B] text-xs text-[#64748B]">
-              No examinations created yet. Click <strong>Create Examination</strong> to launch the test builder.
+          {loading ? (
+            <div className="space-y-2">
+              <Skeleton className="h-20" />
+              <Skeleton className="h-20" />
             </div>
-          )}
-          {tests.map((t) => {
-            const qCount = t.sections.reduce((a, s) => a + s._count.questions, 0);
-            return (
-              <div key={t.id} className="p-4 rounded-xl bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2 text-[11px]">
-                    <span className="px-2 py-0.5 rounded bg-[#635BFF]/10 text-[#635BFF] font-semibold">{t.status}</span>
-                    <span className="text-[#64748B]">{qCount} Qs · {t.durationMinutes}m · {t._count.attempts} attempts</span>
-                    {!t.resultsPublished && <span className="text-amber-600 font-medium">Results Hidden</span>}
+          ) : tests.length === 0 ? (
+            <EmptyState
+              title="No examinations created yet"
+              description="Click Create Examination to launch the 5-step builder."
+            />
+          ) : (
+            tests.map((t) => {
+              const qCount = t.sections.reduce((a, s) => a + s._count.questions, 0);
+              return (
+                <div
+                  key={t.id}
+                  className="p-4 rounded-[var(--lp-radius-lg)] border border-[var(--lp-border)] bg-[var(--lp-surface-1)] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                >
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                      <Badge
+                        tone={
+                          t.status === 'PUBLISHED'
+                            ? 'success'
+                            : t.status === 'DRAFT'
+                            ? 'warning'
+                            : 'neutral'
+                        }
+                      >
+                        {t.status}
+                      </Badge>
+                      <span className="font-mono text-[var(--lp-text-subtle)] tabular-nums">
+                        {qCount} Qs · {t.durationMinutes}m · {t._count.attempts} attempts
+                      </span>
+                      {!t.resultsPublished && <Badge tone="warning">Results Hidden</Badge>}
+                    </div>
+                    <div className="text-sm font-semibold text-[var(--lp-text)]">{t.title}</div>
+                    {t.description && (
+                      <div className="text-xs text-[var(--lp-text-subtle)]">{t.description}</div>
+                    )}
                   </div>
-                  <div className="font-display font-bold text-sm">{t.title}</div>
-                  {t.description && <div className="text-xs text-[#64748B]">{t.description}</div>}
+                  <div className="flex flex-wrap gap-1.5 shrink-0">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      leftIcon={<BarChart3 className="w-3.5 h-3.5" />}
+                      onClick={() => void openResults(t)}
+                    >
+                      Results
+                    </Button>
+                    {t.status === 'DRAFT' && (
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        onClick={() => void updateStatus(t.id, 'PUBLISHED')}
+                      >
+                        Publish
+                      </Button>
+                    )}
+                    {t.status === 'PUBLISHED' && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => void updateStatus(t.id, 'ARCHIVED')}
+                      >
+                        Archive
+                      </Button>
+                    )}
+                    {!t.resultsPublished && (
+                      <Button
+                        variant="accent-outline"
+                        size="sm"
+                        onClick={() => void publishResults(t.id)}
+                      >
+                        Release Results
+                      </Button>
+                    )}
+                  </div>
                 </div>
-                <div className="flex flex-wrap gap-1.5 text-xs">
-                  <button type="button" onClick={() => void openResults(t)} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#E2E8F0] dark:border-[#1E293B] hover:border-[#635BFF]">
-                    <BarChart3 className="w-3.5 h-3.5" /> Results
-                  </button>
-                  {t.status === 'DRAFT' && (
-                    <button type="button" onClick={() => void updateStatus(t.id, 'PUBLISHED')} className="px-2.5 py-1.5 rounded-lg bg-[#16A34A] text-white font-medium">
-                      Publish
-                    </button>
-                  )}
-                  {t.status === 'PUBLISHED' && (
-                    <button type="button" onClick={() => void updateStatus(t.id, 'ARCHIVED')} className="px-2.5 py-1.5 rounded-lg border border-[#E2E8F0] dark:border-[#1E293B]">
-                      Archive
-                    </button>
-                  )}
-                  {!t.resultsPublished && (
-                    <button type="button" onClick={() => void publishResults(t.id)} className="px-2.5 py-1.5 rounded-lg bg-[#635BFF] text-white font-medium">
-                      Release Results
-                    </button>
-                  )}
-                </div>
-              </div>
-            );
-          })}
+              );
+            })
+          )}
         </div>
       )}
 
-      {/* 5-STEP EXAMINATION CREATION WIZARD */}
+      {/* 5-STEP CREATION WIZARD */}
       {mode === 'create' && (
-        <div className="p-6 rounded-xl bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B] space-y-5">
-          <div className="flex flex-wrap gap-2 text-xs">
-            {[
-              [1, '1. Basic Info'],
-              [2, '2. Questions'],
-              [3, '3. Config'],
-              [4, '4. Assign Batch'],
-              [5, '5. Preview & Publish'],
-            ].map(([n, label]) => (
+        <div className="p-5 sm:p-6 rounded-[var(--lp-radius-lg)] border border-[var(--lp-border)] bg-[var(--lp-surface-1)] space-y-5">
+          <div className="flex flex-wrap gap-1.5">
+            {(
+              [
+                [1, '1. Basic Info'],
+                [2, '2. Questions'],
+                [3, '3. Config'],
+                [4, '4. Assign Batch'],
+                [5, '5. Preview & Publish'],
+              ] as const
+            ).map(([n, label]) => (
               <button
                 key={n}
                 type="button"
-                onClick={() => setStep(n as 1 | 2 | 3 | 4 | 5)}
-                className={`px-3 py-1 rounded-md font-semibold ${
-                  step === n ? 'bg-[#635BFF] text-white' : 'bg-[#F8FAFC] dark:bg-[#0B0F19] text-[#64748B]'
+                onClick={() => setStep(n)}
+                className={`px-3 py-1.5 rounded-[var(--lp-radius-md)] border text-xs font-medium transition-colors ${
+                  step === n
+                    ? 'border-[var(--lp-accent)] bg-[var(--lp-accent-subtle)] text-[var(--lp-accent)]'
+                    : 'border-[var(--lp-border)] bg-[var(--lp-surface-2)] text-[var(--lp-text-secondary)] hover:text-[var(--lp-text)]'
                 }`}
               >
                 {label}
@@ -316,44 +374,95 @@ export function TeacherAssessmentsPanel({ batches }: { batches: BatchOption[] })
           </div>
 
           {step === 1 && (
-            <div className="space-y-3 max-w-xl">
-              <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Examination title" className="w-full px-3 py-2 rounded-lg border border-[#E2E8F0] dark:border-[#1E293B] bg-[#F8FAFC] dark:bg-[#0B0F19] text-xs" />
-              <textarea rows={2} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Short description" className="w-full px-3 py-2 rounded-lg border border-[#E2E8F0] dark:border-[#1E293B] bg-[#F8FAFC] dark:bg-[#0B0F19] text-xs" />
-              <textarea rows={3} value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder="Instructions shown before starting" className="w-full px-3 py-2 rounded-lg border border-[#E2E8F0] dark:border-[#1E293B] bg-[#F8FAFC] dark:bg-[#0B0F19] text-xs" />
+            <div className="space-y-4 max-w-xl">
+              <Input
+                label="Examination Title"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="e.g. DSA Mid-Term Diagnostic"
+              />
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-[var(--lp-text-secondary)]">
+                  Short Description
+                </label>
+                <textarea
+                  rows={2}
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  className="w-full p-3 rounded-[var(--lp-radius-md)] border border-[var(--lp-border)] bg-[var(--lp-surface-2)] text-xs text-[var(--lp-text)] focus:border-[var(--lp-accent)] focus:outline-none"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-[var(--lp-text-secondary)]">
+                  Student Instructions
+                </label>
+                <textarea
+                  rows={3}
+                  value={instructions}
+                  onChange={(e) => setInstructions(e.target.value)}
+                  className="w-full p-3 rounded-[var(--lp-radius-md)] border border-[var(--lp-border)] bg-[var(--lp-surface-2)] text-xs text-[var(--lp-text)] focus:border-[var(--lp-accent)] focus:outline-none"
+                />
+              </div>
             </div>
           )}
 
           {step === 2 && (
             <div className="space-y-3">
-              <div className="flex flex-wrap gap-2 items-center text-xs">
-                <select value={qSubject} onChange={(e) => setQSubject(e.target.value)} className="px-3 py-1.5 rounded-lg border border-[#E2E8F0] dark:border-[#1E293B] bg-[#F8FAFC] dark:bg-[#0B0F19]">
-                  <option value="All">All Subjects</option>
-                  {qSubjects.map((s) => (
-                    <option key={s} value={s}>{s.replace(/^subj-/, '').toUpperCase()}</option>
-                  ))}
-                </select>
-                <select value={qDiff} onChange={(e) => setQDiff(e.target.value)} className="px-3 py-1.5 rounded-lg border border-[#E2E8F0] dark:border-[#1E293B] bg-[#F8FAFC] dark:bg-[#0B0F19]">
-                  <option value="All">All Difficulties</option>
-                  <option value="Easy">Easy</option>
-                  <option value="Medium">Medium</option>
-                  <option value="Hard">Hard</option>
-                </select>
-                <span className="ml-auto font-semibold text-[#635BFF]">Selected: {selectedIds.length} question(s)</span>
+              <div className="flex flex-wrap gap-2 items-center">
+                <div className="w-48">
+                  <Select
+                    aria-label="Filter question bank by subject"
+                    value={qSubject}
+                    onChange={(e) => setQSubject(e.target.value)}
+                    options={[
+                      { value: 'All', label: 'All Subjects' },
+                      ...qSubjects.map((s) => ({
+                        value: s,
+                        label: s.replace(/^subj-/, '').toUpperCase(),
+                      })),
+                    ]}
+                  />
+                </div>
+                <div className="w-36">
+                  <Select
+                    aria-label="Filter question bank by difficulty"
+                    value={qDiff}
+                    onChange={(e) => setQDiff(e.target.value)}
+                    options={[
+                      { value: 'All', label: 'All Levels' },
+                      { value: 'Easy', label: 'Easy' },
+                      { value: 'Medium', label: 'Medium' },
+                      { value: 'Hard', label: 'Hard' },
+                    ]}
+                  />
+                </div>
+                <Badge tone="accent" className="ml-auto">
+                  Selected: {selectedIds.length}
+                </Badge>
               </div>
-              <div className="max-h-72 overflow-y-auto space-y-1.5 pr-1">
+              <div className="max-h-72 overflow-y-auto space-y-2 pr-1">
                 {bankQuestions.map((q) => {
                   const checked = selectedIds.includes(q.content_id);
                   return (
                     <label
                       key={q.content_id}
-                      className={`flex items-start gap-2.5 p-2.5 rounded-lg border text-xs cursor-pointer ${
-                        checked ? 'border-[#635BFF] bg-[#635BFF]/5' : 'border-[#E2E8F0] dark:border-[#1E293B]'
+                      className={`flex items-start gap-3 p-3 rounded-[var(--lp-radius-md)] border text-xs cursor-pointer transition-colors ${
+                        checked
+                          ? 'border-[var(--lp-accent)] bg-[var(--lp-accent-subtle)]'
+                          : 'border-[var(--lp-border)] bg-[var(--lp-surface-2)] hover:border-[var(--lp-border-strong)]'
                       }`}
                     >
-                      <input type="checkbox" checked={checked} onChange={() => toggleQ(q.content_id)} className="mt-0.5" />
-                      <div>
-                        <div className="font-medium">{q.question}</div>
-                        <div className="text-[11px] text-[#64748B]">{q.subject_id.replace(/^subj-/, '').toUpperCase()} · {q.topic} · {q.difficulty}</div>
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleQ(q.content_id)}
+                        className="mt-0.5"
+                      />
+                      <div className="min-w-0">
+                        <div className="font-medium text-[var(--lp-text)]">{q.question}</div>
+                        <div className="text-[11px] font-mono text-[var(--lp-text-subtle)] mt-0.5">
+                          {q.subject_id.replace(/^subj-/, '').toUpperCase()} · {q.topic} · {q.difficulty}
+                        </div>
                       </div>
                     </label>
                   );
@@ -363,134 +472,214 @@ export function TeacherAssessmentsPanel({ batches }: { batches: BatchOption[] })
           )}
 
           {step === 3 && (
-            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 max-w-2xl text-xs">
-              <label className="space-y-1">
-                <span className="text-[#64748B]">Duration (minutes)</span>
-                <input type="number" min={1} max={360} value={durationMin} onChange={(e) => setDurationMin(Number(e.target.value))} className="w-full px-3 py-2 rounded-lg border border-[#E2E8F0] dark:border-[#1E293B] bg-[#F8FAFC] dark:bg-[#0B0F19]" />
-              </label>
-              <label className="space-y-1">
-                <span className="text-[#64748B]">Marks per question</span>
-                <input type="number" step="0.5" min={0.5} value={marksPerQ} onChange={(e) => setMarksPerQ(Number(e.target.value))} className="w-full px-3 py-2 rounded-lg border border-[#E2E8F0] dark:border-[#1E293B] bg-[#F8FAFC] dark:bg-[#0B0F19]" />
-              </label>
-              <label className="space-y-1">
-                <span className="text-[#64748B]">Negative marking</span>
-                <input type="number" step="0.25" min={0} value={negMarking} onChange={(e) => setNegMarking(Number(e.target.value))} className="w-full px-3 py-2 rounded-lg border border-[#E2E8F0] dark:border-[#1E293B] bg-[#F8FAFC] dark:bg-[#0B0F19]" />
-              </label>
-              <label className="space-y-1">
-                <span className="text-[#64748B]">Passing marks</span>
-                <input type="number" min={0} value={passingMarks} onChange={(e) => setPassingMarks(Number(e.target.value))} className="w-full px-3 py-2 rounded-lg border border-[#E2E8F0] dark:border-[#1E293B] bg-[#F8FAFC] dark:bg-[#0B0F19]" />
-              </label>
-              <label className="space-y-1">
-                <span className="text-[#64748B]">Max attempts</span>
-                <input type="number" min={1} max={10} value={maxAttempts} onChange={(e) => setMaxAttempts(Number(e.target.value))} className="w-full px-3 py-2 rounded-lg border border-[#E2E8F0] dark:border-[#1E293B] bg-[#F8FAFC] dark:bg-[#0B0F19]" />
-              </label>
-              <label className="flex items-center gap-2 pt-5">
-                <input type="checkbox" checked={resultsPublished} onChange={(e) => setResultsPublished(e.target.checked)} />
-                <span>Release results immediately</span>
+            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4 max-w-2xl">
+              <Input
+                label="Duration (minutes)"
+                type="number"
+                min={1}
+                max={360}
+                value={durationMin}
+                onChange={(e) => setDurationMin(Number(e.target.value))}
+              />
+              <Input
+                label="Marks per question"
+                type="number"
+                step="0.5"
+                min={0.5}
+                value={marksPerQ}
+                onChange={(e) => setMarksPerQ(Number(e.target.value))}
+              />
+              <Input
+                label="Negative marking"
+                type="number"
+                step="0.25"
+                min={0}
+                value={negMarking}
+                onChange={(e) => setNegMarking(Number(e.target.value))}
+              />
+              <Input
+                label="Passing marks"
+                type="number"
+                min={0}
+                value={passingMarks}
+                onChange={(e) => setPassingMarks(Number(e.target.value))}
+              />
+              <Input
+                label="Max attempts"
+                type="number"
+                min={1}
+                max={10}
+                value={maxAttempts}
+                onChange={(e) => setMaxAttempts(Number(e.target.value))}
+              />
+              <label className="flex items-center gap-2 pt-6 text-xs text-[var(--lp-text-secondary)]">
+                <input
+                  type="checkbox"
+                  checked={resultsPublished}
+                  onChange={(e) => setResultsPublished(e.target.checked)}
+                />
+                Release results immediately
               </label>
             </div>
           )}
 
           {step === 4 && (
-            <div className="space-y-3 max-w-md text-xs">
-              <label className="block space-y-1">
-                <span className="text-[#64748B]">Target Batch</span>
-                <select value={batchId} onChange={(e) => setBatchId(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-[#E2E8F0] dark:border-[#1E293B] bg-[#F8FAFC] dark:bg-[#0B0F19]">
-                  <option value="">All Students (College-wide)</option>
-                  {batches.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.name} (Sem {b.semester} · {b._count.enrollments} students)
-                    </option>
-                  ))}
-                </select>
-              </label>
+            <div className="max-w-md space-y-2">
+              <Select
+                label="Assign Target Batch"
+                value={batchId}
+                onChange={(e) => setBatchId(e.target.value)}
+                options={[
+                  { value: '', label: 'All Students (College-wide)' },
+                  ...batches.map((b) => ({
+                    value: b.id,
+                    label: `${b.name} (Sem ${b.semester} · ${b._count.enrollments} students)`,
+                  })),
+                ]}
+              />
             </div>
           )}
 
           {step === 5 && (
-            <div className="space-y-3 text-xs">
-              <div className="p-4 rounded-lg bg-[#F8FAFC] dark:bg-[#0B0F19] border border-[#E2E8F0] dark:border-[#1E293B] space-y-1.5">
-                <div className="inline-flex items-center gap-1.5 font-semibold text-[#635BFF]">
-                  <Eye className="w-3.5 h-3.5" /> Examination Preview
+            <div className="space-y-4">
+              {validationErrors.length > 0 && (
+                <div className="p-3.5 rounded-[var(--lp-radius-md)] border border-[var(--lp-danger)]/40 bg-[var(--lp-danger)]/10 text-xs text-[var(--lp-danger)] space-y-1">
+                  {validationErrors.map((err, idx) => (
+                    <div key={idx}>{err}</div>
+                  ))}
                 </div>
-                <div className="text-sm font-bold">{title || '(Untitled Examination)'}</div>
-                <p className="text-[#64748B]">{instructions}</p>
-                <div className="pt-1 font-medium">
-                  {selectedIds.length} questions · {maxTotalMarks} total marks · {durationMin} min · -{negMarking} negative · Pass: {passingMarks}
+              )}
+              <div className="p-5 rounded-[var(--lp-radius-md)] border border-[var(--lp-border)] bg-[var(--lp-surface-2)] space-y-2 text-xs">
+                <div className="inline-flex items-center gap-1.5 font-semibold text-[var(--lp-accent)]">
+                  <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+                  Examination Preview
+                </div>
+                <div className="text-base font-display font-bold text-[var(--lp-text)]">
+                  {title || '(Untitled Examination)'}
+                </div>
+                <p className="text-[var(--lp-text-secondary)]">{instructions}</p>
+                <div className="pt-2 font-mono text-[var(--lp-text)] tabular-nums">
+                  {selectedIds.length} questions · {maxTotalMarks} total marks · {durationMin} min ·{' '}
+                  {negMarking > 0 ? `-${negMarking} negative` : 'No negative'} · Pass: {passingMarks}
                 </div>
               </div>
-              <div className="flex gap-2">
-                <button type="button" disabled={submitting} onClick={() => void handleCreate('DRAFT')} className="px-4 py-2 rounded-lg border border-[#E2E8F0] dark:border-[#1E293B] font-semibold">
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={submitting || validationErrors.length > 0}
+                  onClick={() => void handleCreate('DRAFT')}
+                >
                   Save as Draft
-                </button>
-                <button type="button" disabled={submitting} onClick={() => void handleCreate('PUBLISHED')} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#16A34A] text-white font-semibold">
-                  <CheckCircle2 className="w-3.5 h-3.5" />
+                </Button>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  loading={submitting}
+                  disabled={validationErrors.length > 0}
+                  leftIcon={<CheckCircle2 className="w-3.5 h-3.5" />}
+                  onClick={() => void handleCreate('PUBLISHED')}
+                >
                   Publish Examination
-                </button>
+                </Button>
               </div>
             </div>
           )}
 
-          <div className="flex justify-between pt-3 border-t border-[#E2E8F0] dark:border-[#1E293B] text-xs">
-            <button type="button" disabled={step === 1} onClick={() => setStep((s) => (s - 1) as 1 | 2 | 3 | 4 | 5)} className="px-3 py-1.5 rounded-lg border border-[#E2E8F0] dark:border-[#1E293B] disabled:opacity-40">
+          <div className="flex justify-between pt-4 border-t border-[var(--lp-divider)]">
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={step === 1}
+              onClick={() => setStep((s) => (s - 1) as 1 | 2 | 3 | 4 | 5)}
+            >
               Back
-            </button>
+            </Button>
             {step < 5 && (
-              <button type="button" onClick={() => setStep((s) => (s + 1) as 1 | 2 | 3 | 4 | 5)} className="px-3 py-1.5 rounded-lg bg-[#635BFF] text-white font-semibold">
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => setStep((s) => (s + 1) as 1 | 2 | 3 | 4 | 5)}
+              >
                 Next Step
-              </button>
+              </Button>
             )}
           </div>
         </div>
       )}
 
-      {/* RESULTS & PROCTOR EVENTS VIEW */}
+      {/* RESULTS & PROCTOR EVENTS */}
       {mode === 'results' && selectedTest && (
         <div className="space-y-3">
-          <div className="flex items-center justify-between">
-            <h3 className="font-display text-sm font-bold">Results — {selectedTest.title}</h3>
-            <button type="button" onClick={() => setMode('list')} className="text-xs text-[#635BFF] hover:underline">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="lp-type-section-title">Results — {selectedTest.title}</h3>
+            <Button variant="ghost" size="sm" onClick={() => setMode('list')}>
               Back to Examinations
-            </button>
+            </Button>
           </div>
-          <div className="rounded-xl bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B] overflow-x-auto">
-            <table className="w-full text-xs text-left">
-              <thead className="bg-[#F8FAFC] dark:bg-[#0B0F19] border-b border-[#E2E8F0] dark:border-[#1E293B]">
-                <tr>
-                  <th className="px-4 py-2.5">Student</th>
-                  <th className="px-4 py-2.5">Status</th>
-                  <th className="px-4 py-2.5">Score</th>
-                  <th className="px-4 py-2.5">Accuracy</th>
-                  <th className="px-4 py-2.5">C / W / U</th>
-                  <th className="px-4 py-2.5">Duration</th>
-                  <th className="px-4 py-2.5">Proctor Flags</th>
-                </tr>
-              </thead>
-              <tbody>
-                {attempts.map((a) => (
-                  <tr key={a.id} className="border-b last:border-b-0 border-[#E2E8F0] dark:border-[#1E293B]">
-                    <td className="px-4 py-2.5 font-medium">{a.user.name}<div className="text-[11px] text-[#64748B] font-normal">{a.user.email}</div></td>
-                    <td className="px-4 py-2.5">{a.status}{a.result ? ` (${a.result.passed ? 'PASS' : 'FAIL'})` : ''}</td>
-                    <td className="px-4 py-2.5 tabular-nums">{a.result ? `${a.result.score} / ${a.result.maxScore}` : '—'}</td>
-                    <td className="px-4 py-2.5 tabular-nums">{a.result ? `${a.result.accuracy}%` : '—'}</td>
-                    <td className="px-4 py-2.5 tabular-nums">{a.result ? `${a.result.correctCount} / ${a.result.incorrectCount} / ${a.result.unattemptedCount}` : '—'}</td>
-                    <td className="px-4 py-2.5 tabular-nums">{a.result ? `${a.result.durationSec}s` : '—'}</td>
-                    <td className="px-4 py-2.5">
-                      {a.proctorEvents.length > 0 ? (
-                        <span className="inline-flex items-center gap-1 text-amber-600 font-medium">
-                          <ShieldAlert className="w-3.5 h-3.5" /> {a.proctorEvents.length}
-                        </span>
-                      ) : '0'}
-                    </td>
-                  </tr>
-                ))}
-                {attempts.length === 0 && (
+          <div className="rounded-[var(--lp-radius-lg)] border border-[var(--lp-border)] bg-[var(--lp-surface-1)] overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs text-left border-collapse">
+                <thead className="bg-[var(--lp-surface-2)] border-b border-[var(--lp-border)] text-[var(--lp-text-subtle)] font-mono uppercase tracking-wider">
                   <tr>
-                    <td colSpan={7} className="px-4 py-6 text-center text-[#64748B]">No student attempts yet.</td>
+                    <th className="px-4 py-3">Student</th>
+                    <th className="px-4 py-3">Status</th>
+                    <th className="px-4 py-3">Score</th>
+                    <th className="px-4 py-3">Accuracy</th>
+                    <th className="px-4 py-3">C / W / U</th>
+                    <th className="px-4 py-3">Duration</th>
+                    <th className="px-4 py-3 text-right">Proctor Flags</th>
                   </tr>
-                )}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-[var(--lp-divider)]">
+                  {attempts.map((a) => (
+                    <tr key={a.id} className="hover:bg-[var(--lp-surface-2)]/50">
+                      <td className="px-4 py-3">
+                        <div className="font-medium text-[var(--lp-text)]">{a.user.name}</div>
+                        <div className="text-[11px] text-[var(--lp-text-subtle)]">{a.user.email}</div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <Badge tone={a.result ? (a.result.passed ? 'success' : 'warning') : 'neutral'}>
+                          {a.status}
+                          {a.result ? ` · ${a.result.passed ? 'PASS' : 'FAIL'}` : ''}
+                        </Badge>
+                      </td>
+                      <td className="px-4 py-3 font-mono tabular-nums">
+                        {a.result ? `${a.result.score} / ${a.result.maxScore}` : '—'}
+                      </td>
+                      <td className="px-4 py-3 font-mono tabular-nums">
+                        {a.result ? `${a.result.accuracy}%` : '—'}
+                      </td>
+                      <td className="px-4 py-3 font-mono tabular-nums">
+                        {a.result
+                          ? `${a.result.correctCount} / ${a.result.incorrectCount} / ${a.result.unattemptedCount}`
+                          : '—'}
+                      </td>
+                      <td className="px-4 py-3 font-mono tabular-nums">
+                        {a.result ? `${a.result.durationSec}s` : '—'}
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        {a.proctorEvents.length > 0 ? (
+                          <Badge tone="warning">
+                            <ShieldAlert className="w-3 h-3" />
+                            {a.proctorEvents.length}
+                          </Badge>
+                        ) : (
+                          <span className="font-mono text-[var(--lp-text-subtle)]">0</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                  {attempts.length === 0 && (
+                    <tr>
+                      <td colSpan={7} className="px-4 py-8 text-center text-[var(--lp-text-subtle)]">
+                        No student attempts recorded yet.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}

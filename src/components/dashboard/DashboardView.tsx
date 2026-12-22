@@ -1,14 +1,17 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   ArrowRight,
   Award,
+  BookOpen,
   CheckCircle2,
   Circle,
   Code2,
-  Compass,
   Flame,
-  RefreshCw,
-  Sparkles,
+  Pin,
+  PinOff,
+  Plus,
+  ShieldCheck,
+  Users,
   X,
 } from 'lucide-react';
 import {
@@ -22,31 +25,228 @@ import {
 import { useApp } from '../../context/AppContext.tsx';
 import { apiFetch } from '../../lib/api.ts';
 import { buildPersonalizedPlan, dsaLevelLabel } from '../../data/onboardingOptions.ts';
-import type { AuthSessionUser, DashboardStats } from '../../types/launchpad.ts';
+import {
+  Badge,
+  Button,
+  EmptyState,
+  ErrorState,
+  IconButton,
+  Modal,
+  PageContainer,
+  PageHeader,
+  ProgressBar,
+  SectionHeader,
+  Skeleton,
+} from '../ui/index.ts';
+import type { AuthSessionUser, DashboardStats, DashboardSubjectSummary } from '../../types/launchpad.ts';
+
+function getGreeting(name: string): string {
+  const hour = new Date().getHours();
+  const salutation = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+  const firstName = name.trim().split(/\s+/)[0] || 'there';
+  return `${salutation}, ${firstName}.`;
+}
+
+function formatTodayDate(): string {
+  return new Date().toLocaleDateString('en-US', {
+    weekday: 'long',
+    month: 'short',
+    day: 'numeric',
+  });
+}
+
+function TeacherOverviewSection() {
+  const { navigate } = useApp();
+  const [data, setData] = useState<{
+    totalBatches: number;
+    totalStudents: number;
+    pendingSubmissions: number;
+    attendanceRate: number;
+    batches: Array<{ id: string; name: string; semester: number; _count: { enrollments: number } }>;
+  } | null>(null);
+  const [testsCount, setTestsCount] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void apiFetch<NonNullable<typeof data>>('/api/academic/teacher/dashboard')
+      .then((res) => {
+        if (active) setData(res);
+      })
+      .catch((err) => {
+        if (active) setError(err instanceof Error ? err.message : 'Unable to load faculty overview.');
+      });
+    void apiFetch<{ tests: Array<{ id: string }> }>('/api/assessments/teacher')
+      .then((res) => {
+        if (active) setTestsCount(res.tests.length);
+      })
+      .catch(() => {
+        // non-blocking secondary metric
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  if (error) {
+    return <ErrorState title="Faculty overview unavailable" message={error} />;
+  }
+  if (!data) {
+    return (
+      <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        {[1, 2, 3, 4].map((i) => (
+          <Skeleton key={i} className="h-24" />
+        ))}
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-5">
+      <SectionHeader
+        title="Faculty Overview"
+        description="Live summary of your assigned batches, grading queue, and assessments."
+        actions={
+          <Button
+            variant="primary"
+            size="sm"
+            leftIcon={<Users className="w-3.5 h-3.5" />}
+            onClick={() => navigate('teacher')}
+          >
+            Open Teacher Portal
+          </Button>
+        }
+      />
+
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-px bg-[var(--lp-divider)] border border-[var(--lp-divider)] rounded-[var(--lp-radius-lg)] overflow-hidden">
+        {[
+          { label: 'Assigned Batches', value: String(data.totalBatches) },
+          { label: 'Enrolled Students', value: String(data.totalStudents) },
+          { label: 'Pending Grading', value: String(data.pendingSubmissions) },
+          { label: 'Attendance Rate', value: `${data.attendanceRate}%` },
+        ].map((item) => (
+          <div key={item.label} className="p-4 bg-[var(--lp-surface-1)] space-y-1">
+            <div className="lp-type-meta">{item.label}</div>
+            <div className="font-display text-2xl font-bold tabular-nums text-[var(--lp-text)]">
+              {item.value}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--lp-text-secondary)]">
+        {testsCount !== null && <Badge tone="neutral">{testsCount} assessments created</Badge>}
+        {data.batches.slice(0, 4).map((b) => (
+          <Badge key={b.id} tone="accent">
+            {b.name} · {b._count.enrollments} students
+          </Badge>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function AdminOverviewSection() {
+  const { navigate } = useApp();
+  const [analytics, setAnalytics] = useState<{
+    totalUsers: number;
+    totalProblems: number;
+    totalSheets: number;
+    totalRoadmaps: number;
+    totalSolves: number;
+  } | null>(null);
+  const [reviewCount, setReviewCount] = useState<number | null>(null);
+  const [subjectCount, setSubjectCount] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void apiFetch<NonNullable<typeof analytics>>('/api/admin/analytics')
+      .then((res) => {
+        if (active) setAnalytics(res);
+      })
+      .catch((err) => {
+        if (active) setError(err instanceof Error ? err.message : 'Unable to load admin overview.');
+      });
+    void apiFetch<{ subjects: Array<{ status: string; modules: Array<{ lessons: Array<{ status: string }> }> }> }>(
+      '/api/admin/curriculum'
+    )
+      .then((res) => {
+        if (!active) return;
+        setSubjectCount(res.subjects.length);
+        const pending = res.subjects
+          .flatMap((s) => s.modules)
+          .flatMap((m) => m.lessons)
+          .filter((l) => l.status === 'IN_REVIEW').length;
+        setReviewCount(pending);
+      })
+      .catch(() => {
+        // non-blocking secondary metric
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  if (error) {
+    return <ErrorState title="Admin overview unavailable" message={error} />;
+  }
+  if (!analytics) {
+    return (
+      <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        {[1, 2, 3, 4].map((i) => (
+          <Skeleton key={i} className="h-24" />
+        ))}
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-5">
+      <SectionHeader
+        title="Platform Administration"
+        description="Real-time counts from Supabase PostgreSQL across accounts, curriculum, and practice."
+        actions={
+          <Button
+            variant="primary"
+            size="sm"
+            leftIcon={<ShieldCheck className="w-3.5 h-3.5" />}
+            onClick={() => navigate('admin')}
+          >
+            Open Admin Console
+          </Button>
+        }
+      />
+
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-px bg-[var(--lp-divider)] border border-[var(--lp-divider)] rounded-[var(--lp-radius-lg)] overflow-hidden">
+        {[
+          { label: 'Total Users', value: String(analytics.totalUsers) },
+          { label: 'Courses / Subjects', value: subjectCount !== null ? String(subjectCount) : '—' },
+          { label: 'Lessons In Review', value: reviewCount !== null ? String(reviewCount) : '—' },
+          { label: 'Practice Problems', value: String(analytics.totalProblems) },
+        ].map((item) => (
+          <div key={item.label} className="p-4 bg-[var(--lp-surface-1)] space-y-1">
+            <div className="lp-type-meta">{item.label}</div>
+            <div className="font-display text-2xl font-bold tabular-nums text-[var(--lp-text)]">
+              {item.value}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 export function DashboardView() {
-  const { session, setSessionDirect, navigate, userProgress, userRoadmapProgress, startProductTour } = useApp();
+  const { session, setSessionDirect, navigate, userRoadmapProgress, startProductTour, showToast } = useApp();
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [updatingChecklist, setUpdatingChecklist] = useState(false);
+  const [pinModalOpen, setPinModalOpen] = useState(false);
+  const [savingPins, setSavingPins] = useState(false);
 
-  const toggleChecklistDismiss = async (dismissed: boolean) => {
-    setUpdatingChecklist(true);
-    try {
-      const res = await apiFetch<{ session: AuthSessionUser }>('/api/profile/checklist-dismiss', {
-        method: 'POST',
-        body: JSON.stringify({ dismissed }),
-      });
-      setSessionDirect(res.session);
-    } catch {
-      // ignore non-blocking UI toggle failure
-    } finally {
-      setUpdatingChecklist(false);
-    }
-  };
-
-  const loadDashboard = async () => {
+  const loadDashboard = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
@@ -57,86 +257,288 @@ export function DashboardView() {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     if (session) {
       void loadDashboard();
     }
-  }, [session, userProgress]);
+  }, [session?.user.id, loadDashboard]);
 
-  if (loading && !stats) {
-    return (
-      <div className="space-y-6 animate-pulse">
-        <div className="h-8 w-64 rounded bg-[#E2E8F0] dark:bg-[#1E293B]" />
-        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {[1, 2, 3, 4].map((i) => (
-            <div key={i} className="h-28 rounded-xl bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B]" />
-          ))}
-        </div>
-        <div className="h-72 rounded-xl bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B]" />
-      </div>
-    );
-  }
+  const toggleChecklistDismiss = async (dismissed: boolean) => {
+    setUpdatingChecklist(true);
+    try {
+      const res = await apiFetch<{ session: AuthSessionUser }>('/api/profile/checklist-dismiss', {
+        method: 'POST',
+        body: JSON.stringify({ dismissed }),
+      });
+      setSessionDirect(res.session);
+    } catch {
+      showToast('Unable to update checklist visibility.', 'error');
+    } finally {
+      setUpdatingChecklist(false);
+    }
+  };
 
-  if (error) {
-    return (
-      <div className="p-8 rounded-xl bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B] text-center space-y-3">
-        <div className="text-sm text-rose-600 dark:text-rose-400">{error}</div>
-        <button
-          type="button"
-          onClick={() => void loadDashboard()}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#635BFF] text-white text-xs font-semibold"
+  const updatePinnedSubjects = async (nextIds: string[]) => {
+    setSavingPins(true);
+    try {
+      const res = await apiFetch<{ pinnedSubjects: string[]; session: AuthSessionUser }>(
+        '/api/profile/pins',
+        {
+          method: 'PUT',
+          body: JSON.stringify({ pinnedSubjects: nextIds }),
+        }
+      );
+      setSessionDirect(res.session);
+      setStats((prev) => (prev ? { ...prev, pinnedSubjects: res.pinnedSubjects } : prev));
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to update pinned subjects.', 'error');
+    } finally {
+      setSavingPins(false);
+    }
+  };
+
+  const openSubjectInLibrary = (subjectId: string, lessonId?: string) => {
+    try {
+      window.sessionStorage.setItem('launchpad_learn_course', subjectId);
+      if (lessonId) window.sessionStorage.setItem('launchpad_learn_lesson', lessonId);
+      else window.sessionStorage.removeItem('launchpad_learn_lesson');
+    } catch {
+      // ignore storage errors
+    }
+    navigate('learn');
+  };
+
+  if (!session) return null;
+
+  const isStaff = session.user.role === 'teacher' || session.user.role === 'admin';
+  const profile = session.profile;
+
+  return (
+    <PageContainer className="lp-animate-fade-in">
+      <PageHeader
+        eyebrow={formatTodayDate()}
+        title={getGreeting(session.user.name)}
+        description={
+          isStaff
+            ? session.user.role === 'admin'
+              ? 'Manage platform content, user access, and academic operations.'
+              : 'Track assigned batches, pending submissions, and scheduled assessments.'
+            : profile.careerPath || profile.dsaLevel
+            ? `${profile.careerPath || 'Placement preparation'}${
+                profile.dsaLevel ? ` · ${dsaLevelLabel(profile.dsaLevel)}` : ''
+              }${profile.dailyStudyTime ? ` · ${profile.dailyStudyTime}/day target` : ''}`
+            : 'Your daily learning focus, real progress, and next recommended steps.'
+        }
+        actions={
+          <>
+            {!isStaff && profile.checklistDismissedAt && (
+              <Button
+                variant="secondary"
+                size="sm"
+                loading={updatingChecklist}
+                onClick={() => void toggleChecklistDismiss(false)}
+              >
+                Show Checklist
+              </Button>
+            )}
+            <Button
+              variant="primary"
+              size="sm"
+              rightIcon={<ArrowRight className="w-3.5 h-3.5" />}
+              onClick={() => navigate(isStaff ? (session.user.role === 'admin' ? 'admin' : 'teacher') : 'sheets')}
+            >
+              {isStaff
+                ? session.user.role === 'admin'
+                  ? 'Admin Console'
+                  : 'Teacher Portal'
+                : 'Open DSA Sheets'}
+            </Button>
+          </>
+        }
+      />
+
+      {/* Role-specific Staff Overview */}
+      {session.user.role === 'admin' && <AdminOverviewSection />}
+      {session.user.role === 'teacher' && <TeacherOverviewSection />}
+
+      {/* Student Dashboard Body */}
+      {!isStaff && (
+        <>
+          {loading && !stats ? (
+            <div className="space-y-6">
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                {[1, 2, 3, 4].map((i) => (
+                  <Skeleton key={i} className="h-20" />
+                ))}
+              </div>
+              <div className="grid lg:grid-cols-12 gap-5">
+                <Skeleton className="lg:col-span-7 h-56" />
+                <Skeleton className="lg:col-span-5 h-56" />
+              </div>
+            </div>
+          ) : error ? (
+            <ErrorState message={error} onRetry={() => void loadDashboard()} />
+          ) : stats ? (
+            <StudentDashboardContent
+              stats={stats}
+              profile={profile}
+              completedRoadmapModules={Object.values(userRoadmapProgress).reduce(
+                (acc, arr) => acc + arr.length,
+                0
+              )}
+              updatingChecklist={updatingChecklist}
+              savingPins={savingPins}
+              onToggleChecklist={toggleChecklistDismiss}
+              onStartTour={startProductTour}
+              onOpenSubject={openSubjectInLibrary}
+              onOpenPinModal={() => setPinModalOpen(true)}
+              onUnpin={(id) =>
+                void updatePinnedSubjects((stats.pinnedSubjects || []).filter((x) => x !== id))
+              }
+            />
+          ) : null}
+        </>
+      )}
+
+      {/* Pinned Subjects Management Modal */}
+      {stats && (
+        <Modal
+          open={pinModalOpen}
+          onClose={() => setPinModalOpen(false)}
+          title="Pin subjects"
+          description="Keep up to 6 active Launchpad courses pinned on your dashboard."
+          size="md"
+          footer={
+            <Button variant="secondary" size="sm" onClick={() => setPinModalOpen(false)}>
+              Done
+            </Button>
+          }
         >
-          <RefreshCw className="w-3.5 h-3.5" />
-          <span>Retry</span>
-        </button>
-      </div>
-    );
-  }
+          <div className="space-y-2">
+            {(stats.subjectsSummary || []).map((subj) => {
+              const pinned = (stats.pinnedSubjects || []).includes(subj.id);
+              const atLimit = !pinned && (stats.pinnedSubjects || []).length >= 6;
+              return (
+                <div
+                  key={subj.id}
+                  className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-[var(--lp-radius-md)] border border-[var(--lp-divider)] bg-[var(--lp-surface-2)]/60"
+                >
+                  <div className="min-w-0">
+                    <div className="text-sm font-medium text-[var(--lp-text)] truncate">
+                      {subj.title}
+                    </div>
+                    <div className="text-[11px] text-[var(--lp-text-subtle)] tabular-nums">
+                      {subj.category} · {subj.lessonCount} lessons
+                    </div>
+                  </div>
+                  <Button
+                    variant={pinned ? 'accent-outline' : 'secondary'}
+                    size="sm"
+                    disabled={savingPins || atLimit}
+                    leftIcon={pinned ? <PinOff className="w-3.5 h-3.5" /> : <Pin className="w-3.5 h-3.5" />}
+                    onClick={() => {
+                      const current = stats.pinnedSubjects || [];
+                      const next = pinned
+                        ? current.filter((x) => x !== subj.id)
+                        : [...current, subj.id];
+                      void updatePinnedSubjects(next);
+                    }}
+                  >
+                    {pinned ? 'Pinned' : 'Pin'}
+                  </Button>
+                </div>
+              );
+            })}
+          </div>
+        </Modal>
+      )}
+    </PageContainer>
+  );
+}
 
-  if (!stats) return null;
+interface StudentDashboardContentProps {
+  stats: DashboardStats;
+  profile: NonNullable<ReturnType<typeof useApp>['session']>['profile'];
+  completedRoadmapModules: number;
+  updatingChecklist: boolean;
+  savingPins: boolean;
+  onToggleChecklist: (dismissed: boolean) => Promise<void>;
+  onStartTour: () => void;
+  onOpenSubject: (subjectId: string, lessonId?: string) => void;
+  onOpenPinModal: () => void;
+  onUnpin: (subjectId: string) => void;
+}
+
+function StudentDashboardContent({
+  stats,
+  profile,
+  completedRoadmapModules,
+  updatingChecklist,
+  savingPins,
+  onToggleChecklist,
+  onStartTour,
+  onOpenSubject,
+  onOpenPinModal,
+  onUnpin,
+}: StudentDashboardContentProps) {
+  const { navigate } = useApp();
 
   const { difficultyBreakdown } = stats;
+  const subjectsSummary: DashboardSubjectSummary[] = stats.subjectsSummary || [];
+  const pinnedIds = stats.pinnedSubjects || [];
+  const pinnedSubjects = subjectsSummary.filter((s) => pinnedIds.includes(s.id));
+  const popularPaths = subjectsSummary.slice(0, 6);
 
-  const profile = session?.profile;
-  const goals = profile?.onboardingGoals || [];
+  const goals = profile.onboardingGoals || [];
   const wantsSql =
-    goals.some((g) => g.toLowerCase().includes('sql')) ||
-    (profile?.careerPath || '').toLowerCase().includes('data');
-  const wantsPlacement = goals.some(
-    (g) => g.toLowerCase().includes('placement') || g.toLowerCase().includes('interview')
-  );
-  const isBeginner =
-    profile?.dsaLevel === 'complete_beginner' || profile?.dsaLevel === 'beginner';
+    goals.some((g) => g.toLowerCase().includes('sql') || g.toLowerCase().includes('database')) ||
+    (profile.careerPath || '').toLowerCase().includes('data');
+  const isBeginner = profile.dsaLevel === 'complete_beginner' || profile.dsaLevel === 'beginner';
 
-  const completedRoadmapModules = Object.values(userRoadmapProgress).reduce(
-    (acc, arr) => acc + arr.length,
-    0
-  );
+  const dailyPlan = buildPersonalizedPlan({
+    dsaLevel: profile.dsaLevel,
+    onboardingGoals: goals,
+    careerPath: profile.careerPath,
+    dailyStudyTime: profile.dailyStudyTime,
+    preferredLanguage: profile.preferredLanguage,
+    dailyGoal: profile.dailyGoal,
+    solvedCount: stats.solvedCount,
+    easySolved: difficultyBreakdown.Easy.solved,
+  });
+
+  const totalLessons = stats.totalPublishedLessons ?? 0;
+  const completedLessons = stats.completedLessonsCount ?? 0;
+  const studyDaysThisWeek = stats.studyDaysThisWeek ?? 0;
+  const todayActions = stats.todayActionsCount ?? 0;
+  const dailyTarget = Math.max(1, profile.dailyGoal || 2);
+  const dailyCompletionPct = Math.min(100, Math.round((todayActions / dailyTarget) * 100));
+  const hasWeeklyActivity = stats.weeklyChart.some((w) => w.solved > 0);
+  const recommended = stats.recommendedProblem;
 
   const checklistItems = [
     {
       id: 'profile',
-      label: 'Complete your profile & learning goals',
-      done: Boolean(profile?.onboardingCompletedAt && (profile.college || profile.learningGoals)),
+      label: 'Complete your profile & goals',
+      done: Boolean(profile.onboardingCompletedAt && (profile.college || profile.learningGoals)),
       action: () => navigate('profile'),
     },
     {
       id: 'roadmap',
-      label: 'Start your recommended learning roadmap',
+      label: 'Start a structured roadmap',
       done: completedRoadmapModules > 0,
       action: () => navigate('roadmaps'),
     },
     {
       id: 'learn',
-      label: isBeginner ? 'Read a programming or DSA fundamentals guide' : 'Study a DSA topic guide',
-      done: stats.recentActivity.some((a) => a.type === 'lesson' || a.type === 'roadmap'),
+      label: 'Complete your first lesson',
+      done: completedLessons > 0,
       action: () => navigate('learn'),
     },
     {
       id: 'problem',
-      label: 'Solve your first practice problem',
+      label: 'Solve your first DSA problem',
       done: stats.solvedCount > 0,
       action: () => navigate('sheets'),
     },
@@ -144,482 +546,493 @@ export function DashboardView() {
       ? [
           {
             id: 'sql',
-            label: 'Try your first SQL Sandbox exercise',
+            label: 'Try the SQL Sandbox',
             done: stats.recentActivity.some((a) => a.type === 'sql'),
             action: () => navigate('sql'),
           },
         ]
       : []),
-    {
-      id: 'progress',
-      label: 'Build your daily coding streak',
-      done: stats.currentStreak > 0 || stats.recentActivity.length > 0,
-      action: () => navigate('practice'),
-    },
   ];
-  const checklistDoneCount = checklistItems.filter((i) => i.done).length;
-  const allChecklistDone = checklistDoneCount === checklistItems.length;
-  const showChecklist =
-    session?.user.role === 'student' && !profile?.checklistDismissedAt && !allChecklistDone;
-
-  const dailyPlan =
-    session?.user.role === 'student' && profile
-      ? buildPersonalizedPlan({
-          dsaLevel: profile.dsaLevel,
-          onboardingGoals: profile.onboardingGoals || [],
-          careerPath: profile.careerPath,
-          dailyStudyTime: profile.dailyStudyTime,
-          preferredLanguage: profile.preferredLanguage,
-          dailyGoal: profile.dailyGoal,
-          solvedCount: stats.solvedCount,
-          easySolved: difficultyBreakdown.Easy.solved,
-        })
-      : null;
+  const checklistDone = checklistItems.filter((i) => i.done).length;
+  const showChecklist = !profile.checklistDismissedAt && checklistDone < checklistItems.length;
 
   return (
-    <div className="space-y-6">
-      {/* Page Heading */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="font-display text-2xl font-bold tracking-tight">
-            Welcome back, {session?.user.name}
-          </h1>
-          <p className="text-sm text-[#64748B] dark:text-[#94A3B8] mt-0.5">
-            Track your daily consistency, topic mastery, and active placement roadmap.
-          </p>
+    <div className="space-y-8">
+      {/* Compact Progress Summary Strip (no oversized cards) */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-px bg-[var(--lp-divider)] border border-[var(--lp-divider)] rounded-[var(--lp-radius-lg)] overflow-hidden">
+        <div className="p-4 bg-[var(--lp-surface-1)] space-y-1">
+          <div className="lp-type-meta">Problems Solved</div>
+          <div className="flex items-baseline gap-1.5 tabular-nums">
+            <span className="font-display text-2xl font-bold text-[var(--lp-text)]">
+              {stats.solvedCount}
+            </span>
+            <span className="text-xs text-[var(--lp-text-subtle)]">/ {stats.totalProblems}</span>
+          </div>
+          <div className="text-[11px] text-[var(--lp-text-subtle)] tabular-nums">
+            E {difficultyBreakdown.Easy.solved} · M {difficultyBreakdown.Medium.solved} · H{' '}
+            {difficultyBreakdown.Hard.solved}
+          </div>
         </div>
-        <div className="flex items-center gap-2 self-start sm:self-auto">
-          {profile?.checklistDismissedAt && session?.user.role === 'student' && (
-            <button
-              type="button"
-              disabled={updatingChecklist}
-              onClick={() => void toggleChecklistDismiss(false)}
-              className="px-3 py-2 rounded-lg border border-[#E2E8F0] dark:border-[#1E293B] text-xs font-medium text-[#64748B] hover:border-[#635BFF] transition-colors whitespace-nowrap"
-            >
-              Show Checklist
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => navigate('sheets')}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#635BFF] hover:bg-[#5249F5] text-white text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
-          >
-            <span>Continue DSA Sheet</span>
-            <ArrowRight className="w-4 h-4" />
-          </button>
+
+        <div className="p-4 bg-[var(--lp-surface-1)] space-y-1">
+          <div className="lp-type-meta">Current Streak</div>
+          <div className="flex items-center gap-1.5 tabular-nums">
+            <Flame className="w-4 h-4 text-[var(--lp-accent)] shrink-0" aria-hidden="true" />
+            <span className="font-display text-2xl font-bold text-[var(--lp-text)]">
+              {stats.currentStreak}
+            </span>
+            <span className="text-xs text-[var(--lp-text-subtle)]">
+              {stats.currentStreak === 1 ? 'day' : 'days'}
+            </span>
+          </div>
+          <div className="text-[11px] text-[var(--lp-text-subtle)] tabular-nums">
+            Best: {stats.longestStreak} {stats.longestStreak === 1 ? 'day' : 'days'}
+          </div>
+        </div>
+
+        <div className="p-4 bg-[var(--lp-surface-1)] space-y-1.5">
+          <div className="lp-type-meta">Lessons Completed</div>
+          <div className="flex items-baseline gap-1.5 tabular-nums">
+            <span className="font-display text-2xl font-bold text-[var(--lp-text)]">
+              {completedLessons}
+            </span>
+            <span className="text-xs text-[var(--lp-text-subtle)]">/ {totalLessons}</span>
+          </div>
+          <ProgressBar value={completedLessons} max={totalLessons || 1} size="sm" />
+        </div>
+
+        <div className="p-4 bg-[var(--lp-surface-1)] space-y-1.5">
+          <div className="lp-type-meta">Today&apos;s Activity</div>
+          <div className="flex items-baseline gap-1.5 tabular-nums">
+            <span className="font-display text-2xl font-bold text-[var(--lp-text)]">
+              {todayActions}
+            </span>
+            <span className="text-xs text-[var(--lp-text-subtle)]">/ {dailyTarget} target</span>
+          </div>
+          <ProgressBar value={dailyCompletionPct} size="sm" tone={dailyCompletionPct >= 100 ? 'success' : 'accent'} />
         </div>
       </div>
 
-      {/* Personalized Focus Banner (from real onboarding profile) */}
-      {session?.user.role === 'student' && (profile?.dsaLevel || profile?.careerPath) && (
-        <div className="p-4 sm:p-5 rounded-xl bg-[#635BFF]/5 dark:bg-[#635BFF]/10 border border-[#635BFF]/20 flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="space-y-1">
-            <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#635BFF]">
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>Your Focus Plan</span>
+      {/* Primary Focus Row: Today's Focus + Continue Learning */}
+      <div className="grid lg:grid-cols-12 gap-5 items-stretch">
+        {/* Today's Focus */}
+        <section className="lg:col-span-7 rounded-[var(--lp-radius-lg)] border border-[var(--lp-border)] bg-[var(--lp-surface-1)] p-5 space-y-4">
+          <div className="flex items-start justify-between gap-4">
+            <div className="space-y-0.5">
+              <div className="lp-type-eyebrow text-[var(--lp-accent)]">Today&apos;s Focus</div>
+              <h2 className="lp-type-section-title">{dailyPlan.headline}</h2>
+              <p className="lp-type-meta">{dailyPlan.summary}</p>
             </div>
-            <div className="text-sm font-semibold text-[#111827] dark:text-[#F8FAFC]">
-              {profile.careerPath || 'Placement Preparation'}
-              {profile.dsaLevel ? ` · ${dsaLevelLabel(profile.dsaLevel)}` : ''}
-              {profile.dailyStudyTime ? ` · ${profile.dailyStudyTime}/day` : ''}
-            </div>
-            <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">
-              {isBeginner
-                ? 'Start with fundamentals in the Learning Library and work through Beginner DSA Sheets.'
-                : 'Focus on topic-wise DSA sheets, daily challenges, and timed placement practice.'}
-              {wantsPlacement ? ' Placement Prep & Core CS tracks are ready for you.' : ''}
-              {wantsSql ? ' Practice queries inside the SQL Sandbox.' : ''}
-            </p>
+            <Badge tone="neutral">{dailyPlan.totalMinutes} min</Badge>
           </div>
-          <div className="flex flex-wrap gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => navigate(isBeginner ? 'learn' : 'sheets')}
-              className="px-3 py-1.5 rounded-lg bg-[#635BFF] hover:bg-[#5249F5] text-white text-xs font-semibold transition-colors"
-            >
-              {isBeginner ? 'Open Learning Library' : 'Practice DSA Sheets'}
-            </button>
-            {wantsSql && (
-              <button
-                type="button"
-                onClick={() => navigate('sql')}
-                className="px-3 py-1.5 rounded-lg bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B] hover:border-[#635BFF] text-xs font-semibold transition-colors"
-              >
-                SQL Sandbox
-              </button>
-            )}
-            {wantsPlacement && (
-              <button
-                type="button"
-                onClick={() => navigate('placement')}
-                className="px-3 py-1.5 rounded-lg bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B] hover:border-[#635BFF] text-xs font-semibold transition-colors"
-              >
-                Placement Prep
-              </button>
-            )}
-          </div>
-        </div>
-      )}
 
-      {/* Personalized Daily Study Plan */}
-      {dailyPlan && (
-        <div className="p-5 sm:p-6 rounded-xl bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B] space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div>
-              <h2 className="font-display text-base font-bold">Today&apos;s Adaptive Plan</h2>
-              <p className="text-xs text-[#64748B] dark:text-[#94A3B8] mt-0.5">
-                {dailyPlan.headline} — {dailyPlan.summary}
-              </p>
-            </div>
-            <span className="font-mono text-xs font-semibold text-[#635BFF] shrink-0">
-              {dailyPlan.totalMinutes} min total
-            </span>
-          </div>
-          <div className="grid md:grid-cols-3 gap-3">
+          <div className="divide-y divide-[var(--lp-divider)] border-t border-[var(--lp-divider)]">
             {dailyPlan.blocks.map((block) => (
               <div
                 key={block.id}
-                className="p-4 rounded-xl bg-[#F8FAFC] dark:bg-[#0B0F19] border border-[#E2E8F0] dark:border-[#1E293B] flex flex-col justify-between gap-3"
+                className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
               >
-                <div className="space-y-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-[#111827] dark:text-[#F8FAFC]">
-                      {block.title}
-                    </span>
-                    <span className="font-mono text-[11px] text-[#64748B] shrink-0">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm font-medium text-[var(--lp-text)]">{block.title}</span>
+                    <span className="text-[11px] font-mono text-[var(--lp-text-subtle)] tabular-nums">
                       ~{block.minutes}m
                     </span>
                   </div>
-                  <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8] leading-relaxed">
-                    {block.subtitle}
-                  </p>
+                  <p className="text-xs text-[var(--lp-text-secondary)] mt-0.5">{block.subtitle}</p>
                 </div>
-                <button
-                  type="button"
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  rightIcon={<ArrowRight className="w-3.5 h-3.5" />}
                   onClick={() => navigate(block.targetView)}
-                  className="text-left text-xs font-semibold text-[#635BFF] hover:underline"
                 >
-                  {block.cta} →
-                </button>
+                  {block.cta}
+                </Button>
               </div>
             ))}
           </div>
-        </div>
-      )}
+        </section>
 
-      {/* Start Your Journey Checklist (real activity-backed) */}
+        {/* Continue Learning + Recommended Practice */}
+        <div className="lg:col-span-5 flex flex-col gap-5">
+          {/* Continue Learning */}
+          <section className="rounded-[var(--lp-radius-lg)] border border-[var(--lp-border)] bg-[var(--lp-surface-1)] p-5 space-y-3 flex-1">
+            <div className="lp-type-eyebrow text-[var(--lp-accent)]">Continue Learning</div>
+            {stats.continueLesson ? (
+              <>
+                <div>
+                  <div className="text-xs text-[var(--lp-text-subtle)]">
+                    {stats.continueLesson.subjectTitle}
+                  </div>
+                  <h3 className="font-display text-base font-semibold text-[var(--lp-text)] mt-0.5">
+                    {stats.continueLesson.lessonTitle}
+                  </h3>
+                </div>
+                <ProgressBar
+                  value={stats.continueLesson.completedCount}
+                  max={stats.continueLesson.totalCount || 1}
+                  label={`${stats.continueLesson.completedCount} of ${stats.continueLesson.totalCount} lessons`}
+                  showValue
+                />
+                <Button
+                  variant="primary"
+                  size="sm"
+                  rightIcon={<ArrowRight className="w-3.5 h-3.5" />}
+                  onClick={() =>
+                    onOpenSubject(stats.continueLesson!.subjectId, stats.continueLesson!.lessonId)
+                  }
+                >
+                  Continue lesson
+                </Button>
+              </>
+            ) : (
+              <>
+                <h3 className="font-display text-base font-semibold text-[var(--lp-text)]">
+                  {isBeginner ? 'Start with fundamentals' : 'Pick your first course'}
+                </h3>
+                <p className="text-xs text-[var(--lp-text-secondary)] leading-relaxed">
+                  You haven&apos;t completed a lesson yet. Open the Learning Library to start tracking
+                  course progress.
+                </p>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  leftIcon={<BookOpen className="w-3.5 h-3.5" />}
+                  onClick={() => navigate('learn')}
+                >
+                  Browse Learning Library
+                </Button>
+              </>
+            )}
+          </section>
+
+          {/* Recommended Practice for Today */}
+          {recommended && (
+            <section className="rounded-[var(--lp-radius-lg)] border border-[var(--lp-border)] bg-[var(--lp-surface-1)] p-5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="lp-type-eyebrow">Recommended practice for today</div>
+                <Badge
+                  tone={
+                    recommended.difficulty === 'Easy'
+                      ? 'success'
+                      : recommended.difficulty === 'Medium'
+                      ? 'warning'
+                      : 'danger'
+                  }
+                >
+                  {recommended.difficulty}
+                </Badge>
+              </div>
+              <div>
+                <h3 className="font-display text-sm font-semibold text-[var(--lp-text)]">
+                  {recommended.title}
+                </h3>
+                <p className="text-xs text-[var(--lp-text-subtle)] mt-0.5">{recommended.reason}</p>
+              </div>
+              <div className="flex items-center justify-between gap-2 pt-1">
+                <span className="text-[11px] text-[var(--lp-text-secondary)] truncate">
+                  {recommended.topicTags.slice(0, 2).join(' · ')}
+                </span>
+                <Button
+                  variant="accent-outline"
+                  size="sm"
+                  onClick={() => navigate('problem', { problemSlug: recommended.slug })}
+                >
+                  Open Studio
+                </Button>
+              </div>
+            </section>
+          )}
+        </div>
+      </div>
+
+      {/* Getting Started Checklist (honest, dismissible) */}
       {showChecklist && (
-        <div className="p-5 sm:p-6 rounded-xl bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B] space-y-4">
+        <section className="rounded-[var(--lp-radius-lg)] border border-[var(--lp-border)] bg-[var(--lp-surface-1)] p-5 space-y-4">
           <div className="flex items-start justify-between gap-4">
-            <div>
+            <div className="space-y-0.5">
               <div className="flex items-center gap-2">
-                <h2 className="font-display text-base font-bold">Start Your Journey</h2>
-                <span className="font-mono text-xs text-[#635BFF] font-semibold">
-                  {checklistDoneCount}/{checklistItems.length}
+                <h2 className="lp-type-section-title">Getting Started</h2>
+                <span className="text-xs font-mono text-[var(--lp-accent)] tabular-nums">
+                  {checklistDone}/{checklistItems.length}
                 </span>
               </div>
-              <p className="text-xs text-[#64748B] dark:text-[#94A3B8] mt-0.5">
-                Quick milestones based on your actual Launchpad activity.
-              </p>
+              <p className="lp-type-meta">Progress updates automatically from your real activity.</p>
             </div>
             <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => startProductTour()}
-                className="text-xs font-semibold text-[#635BFF] hover:underline"
-              >
+              <Button variant="ghost" size="sm" onClick={onStartTour}>
                 Take Tour
-              </button>
-              <button
-                type="button"
+              </Button>
+              <IconButton
+                label="Dismiss getting started checklist"
+                size="sm"
                 disabled={updatingChecklist}
-                onClick={() => void toggleChecklistDismiss(true)}
-                aria-label="Dismiss getting started checklist"
-                className="p-1 rounded-md text-[#64748B] hover:text-[#111827] dark:hover:text-[#F8FAFC]"
+                onClick={() => void onToggleChecklist(true)}
               >
                 <X className="w-4 h-4" />
-              </button>
+              </IconButton>
             </div>
           </div>
-          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">
             {checklistItems.map((item) => (
               <button
                 key={item.id}
                 type="button"
                 onClick={item.action}
-                className={`p-3 rounded-xl border text-left flex items-center gap-2.5 text-xs transition-colors ${
+                className={`px-3 py-2.5 rounded-[var(--lp-radius-md)] border text-left flex items-center gap-2.5 text-xs transition-colors ${
                   item.done
-                    ? 'border-[#16A34A]/30 bg-[#16A34A]/5 text-[#15803D] dark:text-[#4ADE80]'
-                    : 'border-[#E2E8F0] dark:border-[#1E293B] hover:border-[#635BFF] text-[#334155] dark:text-[#CBD5E1]'
+                    ? 'border-[var(--lp-success-border)] bg-[var(--lp-success-subtle)] text-[var(--lp-success)]'
+                    : 'border-[var(--lp-border)] bg-[var(--lp-surface-2)]/50 text-[var(--lp-text-secondary)] hover:border-[var(--lp-border-strong)] hover:text-[var(--lp-text)]'
                 }`}
               >
                 {item.done ? (
-                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
                 ) : (
-                  <Circle className="w-4 h-4 text-[#94A3B8] shrink-0" />
+                  <Circle className="w-4 h-4 text-[var(--lp-text-muted)] shrink-0" aria-hidden="true" />
                 )}
-                <span className={item.done ? 'line-through opacity-80' : 'font-medium'}>
+                <span className={item.done ? 'line-through opacity-85' : 'font-medium'}>
                   {item.label}
                 </span>
               </button>
             ))}
           </div>
-        </div>
+        </section>
       )}
 
-      {/* Overview Cards */}
-      <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="p-5 rounded-xl bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B]">
-          <div className="text-xs font-medium text-[#64748B] dark:text-[#94A3B8]">Problems Solved</div>
-          <div className="mt-2 flex items-baseline gap-2 tabular-nums">
-            <span className="font-display text-3xl font-bold">{stats.solvedCount}</span>
-            <span className="text-sm text-[#64748B] dark:text-[#94A3B8]">/ {stats.totalProblems}</span>
-          </div>
-          <div className="mt-2 text-xs text-[#16A34A] font-medium tabular-nums">
-            {stats.completionPercentage}% overall completion
-          </div>
-        </div>
-
-        <div className="p-5 rounded-xl bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B]">
-          <div className="text-xs font-medium text-[#64748B] dark:text-[#94A3B8]">
-            Difficulty Distribution
-          </div>
-          <div className="mt-2.5 space-y-1.5 text-xs tabular-nums">
-            <div className="flex items-center justify-between">
-              <span className="text-[#16A34A] font-medium">Easy</span>
-              <span className="font-mono">
-                {difficultyBreakdown.Easy.solved} / {difficultyBreakdown.Easy.total}
-              </span>
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="text-amber-600 dark:text-amber-400 font-medium">Medium</span>
-              <span className="font-mono">
-                {difficultyBreakdown.Medium.solved} / {difficultyBreakdown.Medium.total}
-              </span>
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="text-rose-600 dark:text-rose-400 font-medium">Hard</span>
-              <span className="font-mono">
-                {difficultyBreakdown.Hard.solved} / {difficultyBreakdown.Hard.total}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        <div className="p-5 rounded-xl bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B]">
-          <div className="text-xs font-medium text-[#64748B] dark:text-[#94A3B8]">Current Streak</div>
-          <div className="mt-2 flex items-center gap-2 tabular-nums">
-            <Flame className="w-5 h-5 text-amber-500" />
-            <span className="font-display text-3xl font-bold">{stats.currentStreak}</span>
-            <span className="text-sm text-[#64748B] dark:text-[#94A3B8]">days</span>
-          </div>
-          <div className="mt-2 text-xs text-[#64748B] dark:text-[#94A3B8] tabular-nums">
-            Best streak: {stats.longestStreak} days
-          </div>
-        </div>
-
-        <div className="p-5 rounded-xl bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B] flex flex-col justify-between">
-          <div>
-            <div className="text-xs font-medium text-[#635BFF]">Daily Challenge</div>
-            <div className="font-semibold text-sm mt-1.5 line-clamp-1">
-              {stats.dailyChallengeProblem?.title || 'Two Sum'}
-            </div>
-            <div className="text-xs text-[#64748B] dark:text-[#94A3B8] mt-0.5">
-              {stats.dailyChallengeProblem?.difficulty} · {stats.dailyChallengeProblem?.topicTags[0]}
-            </div>
-          </div>
-          {stats.dailyChallengeProblem && (
-            <button
-              type="button"
-              onClick={() =>
-                navigate('problem', { problemSlug: stats.dailyChallengeProblem!.slug })
-              }
-              className="mt-3 text-left text-xs font-semibold text-[#635BFF] hover:underline"
+      {/* Pinned Subjects */}
+      <section className="space-y-4">
+        <SectionHeader
+          title="Pinned Subjects"
+          description="Keep the courses you are actively studying one click away."
+          actions={
+            <Button
+              variant="secondary"
+              size="sm"
+              leftIcon={<Plus className="w-3.5 h-3.5" />}
+              onClick={onOpenPinModal}
             >
-              Solve Today&apos;s Challenge →
-            </button>
-          )}
-        </div>
-      </div>
+              {pinnedSubjects.length > 0 ? 'Manage Pins' : 'Pin Subjects'}
+            </Button>
+          }
+        />
 
-      {/* Heatmap + Weekly Chart */}
-      <div className="grid lg:grid-cols-12 gap-6">
-        <div className="lg:col-span-7 p-5 sm:p-6 rounded-xl bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B] space-y-4">
-          <div className="flex items-center justify-between gap-4">
-            <div>
-              <h2 className="font-display text-base font-semibold">Activity Heatmap</h2>
-              <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">
-                Last 20 weeks of coding and roadmap activity
-              </p>
-            </div>
-            <div className="flex items-center gap-1.5 text-[11px] text-[#64748B] dark:text-[#94A3B8]">
-              <span>Less</span>
-              <span className="w-2.5 h-2.5 rounded-[2px] bg-[#E2E8F0] dark:bg-[#1E293B]" />
-              <span className="w-2.5 h-2.5 rounded-[2px] bg-[#635BFF]/35" />
-              <span className="w-2.5 h-2.5 rounded-[2px] bg-[#635BFF]/70" />
-              <span className="w-2.5 h-2.5 rounded-[2px] bg-[#635BFF]" />
-              <span>More</span>
-            </div>
-          </div>
-
-          <div className="overflow-x-auto pb-1">
-            <div className="grid grid-flow-col grid-rows-7 gap-1.5 min-w-[520px]">
-              {stats.heatmap.map((cell) => {
-                const colorClass =
-                  cell.count === 0
-                    ? 'bg-[#E2E8F0]/70 dark:bg-[#1E293B]'
-                    : cell.count === 1
-                    ? 'bg-[#635BFF]/35'
-                    : cell.count <= 3
-                    ? 'bg-[#635BFF]/70'
-                    : 'bg-[#635BFF]';
-                return (
-                  <div
-                    key={cell.date}
-                    title={`${cell.date}: ${cell.count} action${cell.count === 1 ? '' : 's'}`}
-                    className={`w-3.5 h-3.5 rounded-[3px] ${colorClass}`}
-                  />
-                );
-              })}
-            </div>
-          </div>
-        </div>
-
-        <div className="lg:col-span-5 p-5 sm:p-6 rounded-xl bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B] flex flex-col justify-between">
-          <div>
-            <h2 className="font-display text-base font-semibold">Weekly Activity</h2>
-            <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">
-              Actions recorded over the past 7 days
-            </p>
-          </div>
-          <div className="h-44 mt-4 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={stats.weeklyChart}>
-                <XAxis
-                  dataKey="day"
-                  tick={{ fontSize: 11, fill: '#64748B' }}
-                  axisLine={false}
-                  tickLine={false}
-                />
-                <YAxis
-                  allowDecimals={false}
-                  tick={{ fontSize: 11, fill: '#64748B' }}
-                  axisLine={false}
-                  tickLine={false}
-                  width={24}
-                />
-                <Tooltip
-                  cursor={{ fill: 'rgba(99, 91, 255, 0.08)' }}
-                  contentStyle={{
-                    borderRadius: '8px',
-                    border: '1px solid #E2E8F0',
-                    fontSize: '12px',
-                  }}
-                />
-                <Bar dataKey="solved" name="Actions" fill="#635BFF" radius={[4, 4, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-      </div>
-
-      {/* Topic-wise completion & Continue Learning */}
-      <div className="grid lg:grid-cols-12 gap-6">
-        <div className="lg:col-span-6 p-5 sm:p-6 rounded-xl bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B] space-y-4">
-          <h2 className="font-display text-base font-semibold">Topic-wise Completion</h2>
-          <div className="space-y-3">
-            {stats.topicCompletion.map((item) => (
-              <div key={item.topic} className="space-y-1">
-                <div className="flex items-center justify-between text-xs tabular-nums">
-                  <span className="font-medium">{item.topic}</span>
-                  <span className="font-mono text-[#64748B] dark:text-[#94A3B8]">
-                    {item.solved}/{item.total} ({item.percentage}%)
-                  </span>
+        {pinnedSubjects.length === 0 ? (
+          <EmptyState
+            title="No subjects pinned yet"
+            description="Pin courses like DSA, SQL, DBMS, or Python to keep them right here."
+            icon={<Pin className="w-4 h-4" aria-hidden="true" />}
+            action={
+              <Button variant="secondary" size="sm" onClick={onOpenPinModal}>
+                Choose subjects
+              </Button>
+            }
+            className="py-8"
+          />
+        ) : (
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {pinnedSubjects.map((subj) => (
+              <div
+                key={subj.id}
+                className="rounded-[var(--lp-radius-lg)] border border-[var(--lp-border)] bg-[var(--lp-surface-1)] p-4 space-y-3 hover:border-[var(--lp-border-strong)] transition-colors"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onOpenSubject(subj.id)}
+                    className="text-left min-w-0 flex-1"
+                  >
+                    <div className="text-[11px] font-mono text-[var(--lp-accent)]">
+                      {subj.category}
+                    </div>
+                    <div className="text-sm font-semibold text-[var(--lp-text)] truncate mt-0.5">
+                      {subj.title}
+                    </div>
+                  </button>
+                  <IconButton
+                    label={`Unpin ${subj.title}`}
+                    size="sm"
+                    disabled={savingPins}
+                    onClick={() => onUnpin(subj.id)}
+                  >
+                    <PinOff className="w-3.5 h-3.5" />
+                  </IconButton>
                 </div>
-                <div className="h-2 rounded-full bg-[#F1F5F9] dark:bg-[#1E293B] overflow-hidden">
-                  <div
-                    className="h-full rounded-full bg-[#635BFF] transition-all"
-                    style={{ width: `${item.percentage}%` }}
-                  />
-                </div>
+                <ProgressBar
+                  value={subj.completedCount}
+                  max={subj.lessonCount || 1}
+                  label={`${subj.completedCount}/${subj.lessonCount} lessons`}
+                  showValue
+                />
               </div>
             ))}
           </div>
-        </div>
+        )}
+      </section>
 
-        <div className="lg:col-span-6 space-y-6">
-          {/* Continue Learning */}
-          {stats.continueRoadmap && (
-            <div className="p-5 sm:p-6 rounded-xl bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B] space-y-3">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2 text-xs font-semibold text-[#635BFF]">
-                  <Compass className="w-4 h-4" />
-                  <span>Continue Learning</span>
-                </div>
-                <span className="font-mono text-xs text-[#64748B] dark:text-[#94A3B8] tabular-nums">
-                  {stats.continueRoadmap.completedCount}/{stats.continueRoadmap.totalCount} modules
-                </span>
-              </div>
-              <div className="font-display text-lg font-semibold">
-                {stats.continueRoadmap.roadmap.title}
-              </div>
-              <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">
-                {stats.continueRoadmap.roadmap.description}
-              </p>
+      {/* Popular Learning Paths (Real Published Subjects) */}
+      {popularPaths.length > 0 && (
+        <section className="space-y-4">
+          <SectionHeader
+            title="Learning Paths"
+            description="Jump directly into published Launchpad tracks."
+            actions={
+              <Button variant="ghost" size="sm" onClick={() => navigate('learn')}>
+                View all
+              </Button>
+            }
+          />
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {popularPaths.map((subj) => (
               <button
+                key={subj.id}
                 type="button"
-                onClick={() =>
-                  navigate('roadmaps', { roadmapId: stats.continueRoadmap!.roadmap.id })
-                }
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#635BFF] hover:underline"
+                onClick={() => onOpenSubject(subj.id)}
+                className="text-left p-4 rounded-[var(--lp-radius-lg)] border border-[var(--lp-border)] bg-[var(--lp-surface-1)] hover:bg-[var(--lp-surface-2)] hover:border-[var(--lp-border-strong)] transition-colors space-y-2.5"
               >
-                <span>Resume Roadmap</span>
-                <ArrowRight className="w-3.5 h-3.5" />
+                <div className="flex items-center justify-between gap-2">
+                  <Badge tone="neutral">{subj.category}</Badge>
+                  <span className="text-[11px] font-mono text-[var(--lp-text-subtle)] tabular-nums">
+                    {subj.completedCount}/{subj.lessonCount}
+                  </span>
+                </div>
+                <div className="text-sm font-semibold text-[var(--lp-text)] truncate">
+                  {subj.title}
+                </div>
+                <ProgressBar value={subj.completedCount} max={subj.lessonCount || 1} size="sm" />
               </button>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Weekly Activity + Recent Activity */}
+      <div className="grid lg:grid-cols-12 gap-5 items-stretch">
+        <section className="lg:col-span-6 rounded-[var(--lp-radius-lg)] border border-[var(--lp-border)] bg-[var(--lp-surface-1)] p-5 flex flex-col justify-between gap-4">
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <h2 className="lp-type-section-title">Weekly Activity</h2>
+              <p className="lp-type-meta tabular-nums">
+                {studyDaysThisWeek} active study day{studyDaysThisWeek === 1 ? '' : 's'} in the past 7 days
+              </p>
+            </div>
+            <Badge tone="neutral">{completedLessons} lessons total</Badge>
+          </div>
+
+          {hasWeeklyActivity ? (
+            <div className="h-44 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={stats.weeklyChart}>
+                  <XAxis
+                    dataKey="day"
+                    tick={{ fontSize: 11, fill: '#8A8A8A' }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    allowDecimals={false}
+                    tick={{ fontSize: 11, fill: '#8A8A8A' }}
+                    axisLine={false}
+                    tickLine={false}
+                    width={24}
+                  />
+                  <Tooltip
+                    cursor={{ fill: 'rgba(214, 173, 112, 0.08)' }}
+                    contentStyle={{
+                      backgroundColor: 'var(--lp-surface-3)',
+                      borderRadius: '6px',
+                      border: '1px solid var(--lp-border-strong)',
+                      color: 'var(--lp-text)',
+                      fontSize: '12px',
+                    }}
+                  />
+                  <Bar dataKey="solved" name="Actions" fill="#D6AD70" radius={[3, 3, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          ) : (
+            <div className="py-10 text-center space-y-1.5 border border-dashed border-[var(--lp-border)] rounded-[var(--lp-radius-md)]">
+              <div className="text-xs font-medium text-[var(--lp-text-secondary)]">
+                No activity recorded this week yet
+              </div>
+              <p className="text-[11px] text-[var(--lp-text-subtle)]">
+                Complete a lesson or solve a problem to start charting real progress.
+              </p>
             </div>
           )}
+        </section>
 
-          {/* Recent Activity & Recently Attempted */}
-          <div className="p-5 sm:p-6 rounded-xl bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B] space-y-4">
-            <h2 className="font-display text-base font-semibold">Recent Activity</h2>
-            {stats.recentActivity.length === 0 ? (
-              <div className="text-sm text-[#64748B] dark:text-[#94A3B8] py-4">
-                No activity logged yet. Solve a problem from any DSA sheet or complete a roadmap module to start your streak.
-              </div>
-            ) : (
-              <ul className="divide-y divide-[#E2E8F0] dark:divide-[#1E293B] text-sm">
-                {stats.recentActivity.map((act, idx) => (
-                  <li key={`${act.timestamp}-${idx}`} className="py-2.5 flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      {act.type === 'solved' ? (
-                        <CheckCircle2 className="w-4 h-4 text-[#16A34A] shrink-0" />
-                      ) : (
-                        <Code2 className="w-4 h-4 text-[#635BFF] shrink-0" />
-                      )}
-                      <span className="truncate">{act.label}</span>
-                    </div>
-                    <span className="text-xs text-[#64748B] dark:text-[#94A3B8] font-mono whitespace-nowrap shrink-0 tabular-nums">
-                      {new Date(act.timestamp).toLocaleDateString()}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-
+        <section className="lg:col-span-6 rounded-[var(--lp-radius-lg)] border border-[var(--lp-border)] bg-[var(--lp-surface-1)] p-5 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="lp-type-section-title">Recent Activity</h2>
             {stats.achievements.length > 0 && (
-              <div className="pt-3 border-t border-[#E2E8F0] dark:border-[#1E293B]">
-                <div className="flex items-center gap-1.5 text-xs font-semibold text-[#64748B] dark:text-[#94A3B8] mb-2">
-                  <Award className="w-3.5 h-3.5 text-[#635BFF]" />
-                  <span>Unlocked Badges</span>
-                </div>
-                <div className="text-xs text-[#111827] dark:text-[#F8FAFC]">
-                  {stats.achievements.map((a) => a.title).join(' · ')}
-                </div>
-              </div>
+              <span className="inline-flex items-center gap-1 text-[11px] text-[var(--lp-accent)] tabular-nums">
+                <Award className="w-3.5 h-3.5" aria-hidden="true" />
+                {stats.achievements.length} badge{stats.achievements.length === 1 ? '' : 's'}
+              </span>
             )}
           </div>
-        </div>
+
+          {stats.recentActivity.length === 0 ? (
+            <div className="py-10 text-center space-y-1.5 border border-dashed border-[var(--lp-border)] rounded-[var(--lp-radius-md)]">
+              <div className="text-xs font-medium text-[var(--lp-text-secondary)]">
+                No recent history yet
+              </div>
+              <p className="text-[11px] text-[var(--lp-text-subtle)]">
+                Your solved problems, completed lessons, and assessments appear here.
+              </p>
+            </div>
+          ) : (
+            <ul className="divide-y divide-[var(--lp-divider)]">
+              {stats.recentActivity.map((act, idx) => (
+                <li
+                  key={`${act.timestamp}-${idx}`}
+                  className="py-2.5 flex items-center justify-between gap-3 text-xs"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    {act.type === 'solved' ? (
+                      <CheckCircle2
+                        className="w-3.5 h-3.5 text-[var(--lp-success)] shrink-0"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <Code2
+                        className="w-3.5 h-3.5 text-[var(--lp-accent)] shrink-0"
+                        aria-hidden="true"
+                      />
+                    )}
+                    <span className="text-[var(--lp-text)] truncate">{act.label}</span>
+                  </div>
+                  <span className="font-mono text-[11px] text-[var(--lp-text-subtle)] whitespace-nowrap shrink-0 tabular-nums">
+                    {new Date(act.timestamp).toLocaleDateString()}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
       </div>
+
+      {/* Topic Completion Breakdown */}
+      {stats.topicCompletion.length > 0 && (
+        <section className="rounded-[var(--lp-radius-lg)] border border-[var(--lp-border)] bg-[var(--lp-surface-1)] p-5 space-y-4">
+          <SectionHeader
+            title="DSA Topic Progress"
+            description="Completion percentage computed from your actual solved records."
+          />
+          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {stats.topicCompletion.map((item) => (
+              <ProgressBar
+                key={item.topic}
+                value={item.solved}
+                max={item.total || 1}
+                label={`${item.topic} (${item.solved}/${item.total})`}
+                showValue
+              />
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

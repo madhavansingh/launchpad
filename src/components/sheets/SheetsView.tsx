@@ -1,21 +1,36 @@
 import React, { useMemo, useState } from 'react';
 import {
+  ArrowRight,
   Bookmark,
   Check,
   ChevronDown,
-  ChevronRight,
-  FileText,
+  Code2,
+  Edit3,
   FolderPlus,
+  ListChecks,
+  MinusCircle,
   Plus,
-  Search,
   StickyNote,
   Trash2,
-  Video,
-  X,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext.tsx';
 import { apiFetch } from '../../lib/api.ts';
 import type { Difficulty, Problem } from '../../types/launchpad.ts';
+import {
+  Badge,
+  Button,
+  ConfirmationDialog,
+  EmptyState,
+  FilterBar,
+  IconButton,
+  Input,
+  Modal,
+  PageContainer,
+  PageHeader,
+  ProgressBar,
+  SearchInput,
+  Select,
+} from '../ui/index.ts';
 
 export function SheetsView() {
   const {
@@ -41,20 +56,29 @@ export function SheetsView() {
   const [topicFilter, setTopicFilter] = useState<string>('All');
   const [expandedTopics, setExpandedTopics] = useState<Record<string, boolean>>({});
 
-  // Custom sheet modal
+  // Custom sheet create/edit/delete modals
   const [createOpen, setCreateOpen] = useState(false);
   const [customTitle, setCustomTitle] = useState('');
   const [customDesc, setCustomDesc] = useState('');
   const [selectedProblemIds, setSelectedProblemIds] = useState<string[]>([]);
   const [creating, setCreating] = useState(false);
 
-  // Quick personal note modal
+  const [editOpen, setEditOpen] = useState(false);
+  const [editTitle, setEditTitle] = useState('');
+  const [editDesc, setEditDesc] = useState('');
+  const [savingEdit, setSavingEdit] = useState(false);
+
+  const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  // Add to custom sheet modal
+  const [addTargetProblem, setAddTargetProblem] = useState<Problem | null>(null);
+  const [addingBusy, setAddingBusy] = useState(false);
+
+  // Quick note modal
   const [noteProblem, setNoteProblem] = useState<Problem | null>(null);
   const [noteDraft, setNoteDraft] = useState('');
   const [savingNote, setSavingNote] = useState(false);
-
-  // Add to custom sheet dropdown
-  const [addingProblemId, setAddingProblemId] = useState<string | null>(null);
 
   const currentSheet = useMemo(
     () => sheets.find((s) => s.id === activeSheetId) || sheets[0],
@@ -64,6 +88,10 @@ export function SheetsView() {
   const customSheets = useMemo(
     () => sheets.filter((s) => s.category === 'Custom'),
     [sheets]
+  );
+
+  const isOwnedCustom = Boolean(
+    currentSheet && currentSheet.category === 'Custom' && session && currentSheet.ownerId === session.user.id
   );
 
   const sheetTopics = useMemo(() => {
@@ -99,27 +127,50 @@ export function SheetsView() {
       const q = searchQuery.trim().toLowerCase();
       const hit =
         p.title.toLowerCase().includes(q) ||
-        p.topicTags.some((t) => t.toLowerCase().includes(q)) ||
-        p.platform.toLowerCase().includes(q);
+        p.topicTags.some((t) => t.toLowerCase().includes(q));
       if (!hit) return false;
     }
     return true;
   };
 
-  const toggleTopic = (topicId: string) => {
+  const hasActiveFilter =
+    Boolean(searchQuery.trim()) ||
+    difficultyFilter !== 'All' ||
+    statusFilter !== 'All' ||
+    topicFilter !== 'All';
+
+  const isTopicExpanded = (topicId: string, idx: number) => {
+    if (hasActiveFilter) return true;
+    if (expandedTopics[topicId] !== undefined) return expandedTopics[topicId];
+    return idx < 3;
+  };
+
+  const toggleTopic = (topicId: string, currentlyExpanded: boolean) => {
     setExpandedTopics((prev) => ({
       ...prev,
-      [topicId]: prev[topicId] === undefined ? false : !prev[topicId],
+      [topicId]: !currentlyExpanded,
     }));
   };
 
-  const isTopicExpanded = (topicId: string, idx: number) => {
-    if (searchQuery.trim() || difficultyFilter !== 'All' || statusFilter !== 'All' || topicFilter !== 'All') {
-      return true;
-    }
-    if (expandedTopics[topicId] !== undefined) return expandedTopics[topicId];
-    return idx < 3; // first 3 topics open by default for fast scanning
-  };
+  const visibleTopics = useMemo(() => {
+    return sheetTopics
+      .filter((t) => topicFilter === 'All' || t.id === topicFilter)
+      .map((topic, idx) => {
+        const topicProblems = sheetProblems
+          .filter((p) =>
+            p.sheetMappings.some((m) => m.sheetId === currentSheet?.id && m.topicId === topic.id)
+          )
+          .sort((a, b) => {
+            const ao = a.sheetMappings.find((m) => m.sheetId === currentSheet?.id && m.topicId === topic.id)?.orderIndex || 0;
+            const bo = b.sheetMappings.find((m) => m.sheetId === currentSheet?.id && m.topicId === topic.id)?.orderIndex || 0;
+            return ao - bo;
+          });
+        const filtered = topicProblems.filter(filterProblem);
+        const solvedInTopic = topicProblems.filter((p) => userProgress[p.id]?.solved).length;
+        return { topic, idx, all: topicProblems, filtered, solvedInTopic };
+      })
+      .filter((entry) => (!hasActiveFilter ? true : entry.filtered.length > 0));
+  }, [sheetTopics, topicFilter, sheetProblems, currentSheet?.id, difficultyFilter, statusFilter, searchQuery, userProgress, userBookmarks]);
 
   const handleCreateCustomSheet = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -127,13 +178,17 @@ export function SheetsView() {
       navigate('auth', { authMode: 'login' });
       return;
     }
+    if (customTitle.trim().length < 2) {
+      showToast('Enter a sheet title (at least 2 characters).', 'error');
+      return;
+    }
     setCreating(true);
     try {
       const res = await apiFetch<{ sheet: { id: string } }>('/api/sheets/custom', {
         method: 'POST',
         body: JSON.stringify({
-          title: customTitle,
-          description: customDesc,
+          title: customTitle.trim(),
+          description: customDesc.trim(),
           problemIds: selectedProblemIds,
         }),
       });
@@ -151,28 +206,70 @@ export function SheetsView() {
     }
   };
 
-  const handleDeleteCustomSheet = async (sheetId: string) => {
+  const handleEditCustomSheet = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!currentSheet || editTitle.trim().length < 2) return;
+    setSavingEdit(true);
     try {
-      await apiFetch(`/api/sheets/custom/${sheetId}`, { method: 'DELETE' });
+      await apiFetch(`/api/sheets/custom/${currentSheet.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ title: editTitle.trim(), description: editDesc.trim() }),
+      });
       await refreshAll();
-      navigate('sheets', { sheetId: 'sheet-launchpad-core' });
+      setEditOpen(false);
+      showToast('Custom sheet updated.', 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to update sheet.', 'error');
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTargetId) return;
+    setDeleting(true);
+    try {
+      await apiFetch(`/api/sheets/custom/${deleteTargetId}`, { method: 'DELETE' });
+      await refreshAll();
+      setDeleteTargetId(null);
+      const fallback = sheets.find((s) => s.category === 'Official')?.id || '';
+      if (fallback) navigate('sheets', { sheetId: fallback });
       showToast('Custom sheet deleted.', 'info');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Unable to delete sheet.', 'error');
+    } finally {
+      setDeleting(false);
     }
   };
 
   const handleAddToCustomSheet = async (targetSheetId: string, problemId: string) => {
+    setAddingBusy(true);
     try {
       await apiFetch(`/api/sheets/custom/${targetSheetId}`, {
         method: 'PATCH',
         body: JSON.stringify({ addProblemId: problemId }),
       });
       await refreshAll();
-      setAddingProblemId(null);
+      setAddTargetProblem(null);
       showToast('Problem added to custom sheet.', 'success');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to add problem.', 'error');
+    } finally {
+      setAddingBusy(false);
+    }
+  };
+
+  const handleRemoveFromCustomSheet = async (problemId: string) => {
+    if (!currentSheet) return;
+    try {
+      await apiFetch(`/api/sheets/custom/${currentSheet.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ removeProblemId: problemId }),
+      });
+      await refreshAll();
+      showToast('Removed from custom sheet.', 'info');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to remove problem.', 'error');
     }
   };
 
@@ -197,34 +294,53 @@ export function SheetsView() {
     }
   };
 
-  return (
-    <div className="space-y-6">
-      {/* Header + Custom Sheet CTA */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="font-display text-2xl font-bold tracking-tight">DSA Sheets</h1>
-          <p className="text-sm text-[#64748B] dark:text-[#94A3B8] mt-0.5">
-            Structured problem sets organized by topic with difficulty filters, bookmarks, and personal notes.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => {
-            if (!session) {
-              navigate('auth', { authMode: 'login' });
-              showToast('Sign in to create custom DSA sheets.', 'info');
-              return;
-            }
-            setCreateOpen(true);
-          }}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#635BFF] hover:bg-[#5249F5] text-white text-sm font-semibold transition-colors whitespace-nowrap shrink-0 self-start sm:self-auto"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Create Custom Sheet</span>
-        </button>
-      </div>
+  const openSolutionLibrary = () => {
+    try {
+      window.sessionStorage.setItem('launchpad_learn_mode', 'solutions');
+      window.sessionStorage.removeItem('launchpad_learn_course');
+      window.sessionStorage.removeItem('launchpad_learn_lesson');
+    } catch {
+      // ignore
+    }
+    navigate('learn');
+  };
 
-      {/* Sheet Tabs */}
+  return (
+    <PageContainer className="lp-animate-fade-in">
+      <PageHeader
+        eyebrow="Practice Tracks"
+        title="DSA Sheets"
+        description="Structured practice problems organized by topic. Completion marked here is tracked as manual progress."
+        actions={
+          <>
+            <Button
+              variant="secondary"
+              size="sm"
+              leftIcon={<Code2 className="w-3.5 h-3.5" />}
+              onClick={openSolutionLibrary}
+            >
+              Solution Library
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              leftIcon={<Plus className="w-3.5 h-3.5" />}
+              onClick={() => {
+                if (!session) {
+                  navigate('auth', { authMode: 'login' });
+                  showToast('Sign in to create custom DSA sheets.', 'info');
+                  return;
+                }
+                setCreateOpen(true);
+              }}
+            >
+              Create Custom Sheet
+            </Button>
+          </>
+        }
+      />
+
+      {/* Sheet Switcher */}
       <div className="flex items-center gap-2 overflow-x-auto pb-1">
         {sheets.map((sheet) => {
           const active = currentSheet?.id === sheet.id;
@@ -236,10 +352,10 @@ export function SheetsView() {
                 navigate('sheets', { sheetId: sheet.id });
                 setTopicFilter('All');
               }}
-              className={`px-3.5 py-2 rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 ${
+              className={`px-3.5 py-2 rounded-[var(--lp-radius-md)] text-xs font-medium border whitespace-nowrap shrink-0 transition-colors ${
                 active
-                  ? 'bg-[#635BFF] border-[#635BFF] text-white'
-                  : 'bg-white dark:bg-[#111827] border-[#E2E8F0] dark:border-[#1E293B] text-[#64748B] dark:text-[#94A3B8] hover:text-[#111827] dark:hover:text-[#F8FAFC]'
+                  ? 'border-[var(--lp-accent)] bg-[var(--lp-accent-subtle)] text-[var(--lp-text)]'
+                  : 'border-[var(--lp-border)] bg-[var(--lp-surface-1)] text-[var(--lp-text-secondary)] hover:text-[var(--lp-text)] hover:border-[var(--lp-border-strong)]'
               }`}
             >
               {sheet.title}
@@ -249,479 +365,506 @@ export function SheetsView() {
         })}
       </div>
 
-      {/* Sheet Summary Card */}
+      {/* Sheet Summary */}
       {currentSheet && (
-        <div className="p-5 sm:p-6 rounded-xl bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B] space-y-4">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-            <div className="space-y-1 max-w-3xl">
-              <div className="flex items-center gap-2 text-xs text-[#64748B] dark:text-[#94A3B8] tabular-nums">
-                <span>{currentSheet.category} Sheet</span>
-                <span>·</span>
-                <span>{sheetTopics.length} Topics</span>
-                <span>·</span>
-                <span>Est. {currentSheet.estimatedHours} hours</span>
+        <section className="rounded-[var(--lp-radius-lg)] border border-[var(--lp-border)] bg-[var(--lp-surface-1)] p-5 space-y-4">
+          <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
+            <div className="space-y-1.5 max-w-3xl">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge tone={currentSheet.category === 'Custom' ? 'accent' : 'neutral'}>
+                  {currentSheet.category} Sheet
+                </Badge>
+                <span className="text-xs font-mono text-[var(--lp-text-subtle)] tabular-nums">
+                  {sheetTopics.length} topics · {stats.total} complete problems
+                </span>
               </div>
-              <div className="flex items-center gap-3">
-                <h2 className="font-display text-xl font-bold">{currentSheet.title}</h2>
-                {currentSheet.category === 'Custom' && (
-                  <button
-                    type="button"
-                    onClick={() => void handleDeleteCustomSheet(currentSheet.id)}
-                    className="inline-flex items-center gap-1 text-xs text-rose-600 dark:text-rose-400 hover:underline"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>Delete</span>
-                  </button>
-                )}
-              </div>
-              <p className="text-sm text-[#64748B] dark:text-[#94A3B8]">{currentSheet.description}</p>
+              <h2 className="font-display text-lg font-bold text-[var(--lp-text)]">
+                {currentSheet.title}
+              </h2>
+              <p className="text-xs text-[var(--lp-text-secondary)] leading-relaxed">
+                {currentSheet.description}
+              </p>
             </div>
 
-            <div className="flex items-center gap-6 shrink-0 tabular-nums">
-              <div>
-                <div className="text-xs text-[#64748B] dark:text-[#94A3B8]">Progress</div>
-                <div className="font-display text-2xl font-bold">
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {isOwnedCustom && (
+                <>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    leftIcon={<Edit3 className="w-3.5 h-3.5" />}
+                    onClick={() => {
+                      setEditTitle(currentSheet.title);
+                      setEditDesc(currentSheet.description);
+                      setEditOpen(true);
+                    }}
+                  >
+                    Edit
+                  </Button>
+                  <Button
+                    variant="danger"
+                    size="sm"
+                    leftIcon={<Trash2 className="w-3.5 h-3.5" />}
+                    onClick={() => setDeleteTargetId(currentSheet.id)}
+                  >
+                    Delete
+                  </Button>
+                </>
+              )}
+              <div className="text-right tabular-nums pl-2">
+                <div className="font-display text-xl font-bold text-[var(--lp-text)]">
                   {stats.solved} / {stats.total}
                 </div>
-                <div className="text-xs text-[#16A34A] font-medium">{stats.pct}% completed</div>
-              </div>
-              <div className="border-l border-[#E2E8F0] dark:border-[#1E293B] pl-5 text-xs space-y-1">
-                <div className="text-[#16A34A] font-medium">Easy: {stats.easy}</div>
-                <div className="text-amber-600 dark:text-amber-400 font-medium">Medium: {stats.medium}</div>
-                <div className="text-rose-600 dark:text-rose-400 font-medium">Hard: {stats.hard}</div>
+                <div className="text-[11px] font-mono text-[var(--lp-accent)]">{stats.pct}% solved</div>
               </div>
             </div>
           </div>
 
-          <div className="h-2 rounded-full bg-[#F1F5F9] dark:bg-[#1E293B] overflow-hidden">
-            <div
-              className="h-full rounded-full bg-[#635BFF] transition-all"
-              style={{ width: `${stats.pct}%` }}
-            />
+          <ProgressBar value={stats.solved} max={stats.total || 1} size="md" />
+
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--lp-text-subtle)] tabular-nums">
+            <div className="flex flex-wrap items-center gap-3">
+              <span>Easy: <strong className="text-[var(--lp-success)] font-mono">{stats.easy}</strong></span>
+              <span>Medium: <strong className="text-[var(--lp-warning)] font-mono">{stats.medium}</strong></span>
+              <span>Hard: <strong className="text-[var(--lp-danger)] font-mono">{stats.hard}</strong></span>
+            </div>
+            <span>
+              Reference-only community code lives separately in{' '}
+              <button
+                type="button"
+                onClick={openSolutionLibrary}
+                className="text-[var(--lp-accent)] hover:underline font-medium"
+              >
+                Solution Library
+              </button>
+              .
+            </span>
           </div>
-        </div>
+        </section>
       )}
 
       {/* Filter Bar */}
-      <div className="flex flex-col md:flex-row items-stretch md:items-center gap-3">
-        <div className="relative flex-1">
-          <Search className="w-4 h-4 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Filter problems by name, topic, or platform..."
-            className="w-full pl-9 pr-3 py-2 rounded-lg border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#111827] text-sm focus:outline-none focus:border-[#635BFF]"
+      <FilterBar
+        actions={
+          hasActiveFilter ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setSearchQuery('');
+                setDifficultyFilter('All');
+                setStatusFilter('All');
+                setTopicFilter('All');
+              }}
+            >
+              Reset
+            </Button>
+          ) : null
+        }
+      >
+        <SearchInput
+          value={searchQuery}
+          onValueChange={setSearchQuery}
+          placeholder="Search problem or tag..."
+          className="sm:w-56"
+        />
+        <div className="w-44">
+          <Select
+            aria-label="Filter by topic"
+            value={topicFilter}
+            onChange={(e) => setTopicFilter(e.target.value)}
+            options={[
+              { value: 'All', label: `All Topics (${sheetTopics.length})` },
+              ...sheetTopics.map((t) => ({ value: t.id, label: `${t.orderIndex}. ${t.title}` })),
+            ]}
           />
         </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <select
+        <div className="w-32">
+          <Select
+            aria-label="Filter by difficulty"
             value={difficultyFilter}
             onChange={(e) => setDifficultyFilter(e.target.value as 'All' | Difficulty)}
-            aria-label="Filter by difficulty"
-            className="px-3 py-2 rounded-lg border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#111827] text-xs font-medium focus:outline-none focus:border-[#635BFF]"
-          >
-            <option value="All">All Difficulties</option>
-            <option value="Easy">Easy</option>
-            <option value="Medium">Medium</option>
-            <option value="Hard">Hard</option>
-          </select>
-
-          <select
+            options={[
+              { value: 'All', label: 'All Levels' },
+              { value: 'Easy', label: 'Easy' },
+              { value: 'Medium', label: 'Medium' },
+              { value: 'Hard', label: 'Hard' },
+            ]}
+          />
+        </div>
+        <div className="w-36">
+          <Select
+            aria-label="Filter by status"
             value={statusFilter}
             onChange={(e) =>
               setStatusFilter(e.target.value as 'All' | 'Solved' | 'Unsolved' | 'Bookmarked')
             }
-            aria-label="Filter by completion status"
-            className="px-3 py-2 rounded-lg border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#111827] text-xs font-medium focus:outline-none focus:border-[#635BFF]"
-          >
-            <option value="All">All Statuses</option>
-            <option value="Solved">Solved</option>
-            <option value="Unsolved">Unsolved</option>
-            <option value="Bookmarked">Bookmarked</option>
-          </select>
-
-          <select
-            value={topicFilter}
-            onChange={(e) => setTopicFilter(e.target.value)}
-            aria-label="Filter by topic"
-            className="px-3 py-2 rounded-lg border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#111827] text-xs font-medium max-w-[200px] focus:outline-none focus:border-[#635BFF]"
-          >
-            <option value="All">All Topics ({sheetTopics.length})</option>
-            {sheetTopics.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.orderIndex}. {t.title}
-              </option>
-            ))}
-          </select>
+            options={[
+              { value: 'All', label: 'All Status' },
+              { value: 'Solved', label: 'Solved' },
+              { value: 'Unsolved', label: 'Unsolved' },
+              { value: 'Bookmarked', label: 'Bookmarked' },
+            ]}
+          />
         </div>
-      </div>
+      </FilterBar>
 
-      {/* Expandable Topic Accordions */}
-      <div className="space-y-3">
-        {sheetTopics
-          .filter((t) => topicFilter === 'All' || t.id === topicFilter)
-          .map((topic, idx) => {
-            const topicProblemsAll = sheetProblems.filter((p) =>
-              p.sheetMappings.some((m) => m.sheetId === currentSheet?.id && m.topicId === topic.id)
-            );
-            const topicProblems = topicProblemsAll.filter(filterProblem);
-            const solvedInTopic = topicProblemsAll.filter((p) => userProgress[p.id]?.solved).length;
+      {/* Single-Click Accessible Topic Accordions */}
+      {visibleTopics.length === 0 ? (
+        <EmptyState
+          title="No matching problems found"
+          description={
+            sheetProblems.length === 0
+              ? 'This sheet currently has no problems assigned.'
+              : 'Adjust your search, topic, difficulty, or status filters.'
+          }
+          icon={<ListChecks className="w-5 h-5" aria-hidden="true" />}
+        />
+      ) : (
+        <div className="space-y-2.5">
+          {visibleTopics.map(({ topic, idx, all, filtered, solvedInTopic }) => {
             const expanded = isTopicExpanded(topic.id, idx);
-
-            if (
-              (searchQuery.trim() || difficultyFilter !== 'All' || statusFilter !== 'All') &&
-              topicProblems.length === 0
-            ) {
-              return null;
-            }
-
+            const panelId = `sheet-topic-panel-${topic.id}`;
             return (
-              <div
+              <section
                 key={topic.id}
-                className="rounded-xl bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B] overflow-hidden"
+                className="rounded-[var(--lp-radius-lg)] border border-[var(--lp-border)] bg-[var(--lp-surface-1)] overflow-hidden"
               >
                 <button
                   type="button"
-                  onClick={() => toggleTopic(topic.id)}
-                  className="w-full px-5 py-4 flex items-center justify-between gap-4 text-left hover:bg-[#F8FAFC] dark:hover:bg-[#1E293B]/40 transition-colors"
+                  aria-expanded={expanded}
+                  aria-controls={panelId}
+                  onClick={() => toggleTopic(topic.id, expanded)}
+                  className="w-full flex items-center justify-between gap-4 px-4 py-3.5 text-left hover:bg-[var(--lp-surface-2)] transition-colors"
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    {expanded ? (
-                      <ChevronDown className="w-4 h-4 text-[#64748B] shrink-0" />
-                    ) : (
-                      <ChevronRight className="w-4 h-4 text-[#64748B] shrink-0" />
-                    )}
+                    <ChevronDown
+                      className={`w-4 h-4 text-[var(--lp-text-muted)] shrink-0 transition-transform duration-[var(--lp-duration-fast)] ${
+                        expanded ? 'rotate-0 text-[var(--lp-accent)]' : '-rotate-90'
+                      }`}
+                      aria-hidden="true"
+                    />
                     <div className="min-w-0">
-                      <div className="font-display text-sm sm:text-base font-semibold truncate">
+                      <div className="text-sm font-semibold text-[var(--lp-text)] truncate">
                         {topic.orderIndex}. {topic.title}
                       </div>
                       {topic.description && (
-                        <div className="text-xs text-[#64748B] dark:text-[#94A3B8] truncate">
+                        <div className="text-xs text-[var(--lp-text-subtle)] truncate mt-0.5">
                           {topic.description}
                         </div>
                       )}
                     </div>
                   </div>
                   <div className="flex items-center gap-3 shrink-0 tabular-nums">
-                    <span className="font-mono text-xs text-[#64748B] dark:text-[#94A3B8]">
-                      {solvedInTopic} / {topicProblemsAll.length}
+                    <span className="text-xs font-mono text-[var(--lp-text-secondary)]">
+                      {solvedInTopic} / {all.length}
                     </span>
-                    <div className="hidden sm:block w-20 h-1.5 rounded-full bg-[#E2E8F0] dark:bg-[#1E293B] overflow-hidden">
-                      <div
-                        className="h-full bg-[#16A34A]"
-                        style={{
-                          width: `${
-                            topicProblemsAll.length > 0
-                              ? Math.round((solvedInTopic / topicProblemsAll.length) * 100)
-                              : 0
-                          }%`,
-                        }}
-                      />
+                    <div className="hidden sm:block w-20">
+                      <ProgressBar value={solvedInTopic} max={all.length || 1} size="sm" />
                     </div>
                   </div>
                 </button>
 
                 {expanded && (
-                  <div className="border-t border-[#E2E8F0] dark:border-[#1E293B]">
-                    {topicProblems.length === 0 ? (
-                      <div className="px-5 py-6 text-xs text-[#64748B] dark:text-[#94A3B8] flex items-center justify-between">
-                        <span>No problems currently mapped to this topic. Maintainers can add problems in Admin.</span>
+                  <div id={panelId} className="border-t border-[var(--lp-divider)] overflow-x-auto lp-animate-accordion">
+                    {filtered.length === 0 ? (
+                      <div className="px-4 py-6 text-center text-xs text-[var(--lp-text-subtle)]">
+                        No problems in this topic match your active filters.
                       </div>
                     ) : (
-                      <div className="overflow-x-auto">
-                        <table className="w-full text-left border-collapse">
-                          <thead>
-                            <tr className="border-b border-[#E2E8F0] dark:border-[#1E293B] bg-[#F8FAFC] dark:bg-[#0B0F19] text-[11px] font-semibold text-[#64748B] dark:text-[#94A3B8]">
-                              <th className="py-2.5 px-4 w-12">Done</th>
-                              <th className="py-2.5 px-4">Problem</th>
-                              <th className="py-2.5 px-4">Difficulty</th>
-                              <th className="py-2.5 px-4 hidden md:table-cell">Platform & Links</th>
-                              <th className="py-2.5 px-4 text-right">Actions</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-[#E2E8F0] dark:divide-[#1E293B] text-sm">
-                            {topicProblems.map((prob) => {
-                              const isSolved = Boolean(userProgress[prob.id]?.solved);
-                              const isBookmarked = userBookmarks.includes(prob.id);
-                              const hasNote = Boolean(userNotes[prob.id]?.content?.trim());
+                      <table className="w-full text-left border-collapse">
+                        <thead>
+                          <tr className="bg-[var(--lp-surface-2)] border-b border-[var(--lp-divider)]">
+                            <th className="py-2 px-3.5 w-14 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--lp-text-subtle)]">
+                              Done
+                            </th>
+                            <th className="py-2 px-3.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--lp-text-subtle)]">
+                              Problem
+                            </th>
+                            <th className="py-2 px-3.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--lp-text-subtle)] w-24">
+                              Level
+                            </th>
+                            <th className="py-2 px-3.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--lp-text-subtle)] hidden md:table-cell">
+                              Pattern
+                            </th>
+                            <th className="py-2 px-3.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--lp-text-subtle)] text-right">
+                              Actions
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[var(--lp-divider)]">
+                          {filtered.map((prob) => {
+                            const solved = Boolean(userProgress[prob.id]?.solved);
+                            const bookmarked = userBookmarks.includes(prob.id);
+                            const hasNote = Boolean(userNotes[prob.id]?.content?.trim());
 
-                              return (
-                                <tr
-                                  key={prob.id}
-                                  className="hover:bg-[#F8FAFC] dark:hover:bg-[#1E293B]/30 transition-colors"
-                                >
-                                  <td className="py-3 px-4">
-                                    <button
-                                      type="button"
-                                      onClick={() => void toggleProblemSolved(prob.id, !isSolved)}
-                                      aria-label={`Mark ${prob.title} as ${isSolved ? 'unsolved' : 'solved'}`}
-                                      className={`w-5 h-5 rounded flex items-center justify-center border transition-colors ${
-                                        isSolved
-                                          ? 'bg-[#16A34A] border-[#16A34A] text-white'
-                                          : 'border-[#CBD5E1] dark:border-[#334155] hover:border-[#635BFF]'
-                                      }`}
+                            return (
+                              <tr
+                                key={prob.id}
+                                className="hover:bg-[var(--lp-surface-2)]/60 transition-colors"
+                              >
+                                <td className="py-2.5 px-3.5">
+                                  <button
+                                    type="button"
+                                    aria-label={solved ? `Mark ${prob.title} unsolved` : `Mark ${prob.title} solved manually`}
+                                    title={solved ? 'Solved (Manual)' : 'Mark solved manually'}
+                                    onClick={() => void toggleProblemSolved(prob.id, !solved)}
+                                    className={`w-5 h-5 rounded-[var(--lp-radius-sm)] border flex items-center justify-center transition-colors ${
+                                      solved
+                                        ? 'bg-[var(--lp-success)] border-[var(--lp-success)] text-[#090909]'
+                                        : 'border-[var(--lp-border-strong)] text-transparent hover:border-[var(--lp-accent)]'
+                                    }`}
+                                  >
+                                    <Check className="w-3.5 h-3.5" strokeWidth={2.5} aria-hidden="true" />
+                                  </button>
+                                </td>
+                                <td className="py-2.5 px-3.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => navigate('problem', { problemSlug: prob.slug })}
+                                    className="text-left text-sm font-medium text-[var(--lp-text)] hover:text-[var(--lp-accent)] transition-colors"
+                                  >
+                                    {prob.title}
+                                  </button>
+                                </td>
+                                <td className="py-2.5 px-3.5">
+                                  <Badge
+                                    tone={
+                                      prob.difficulty === 'Easy'
+                                        ? 'success'
+                                        : prob.difficulty === 'Medium'
+                                        ? 'warning'
+                                        : 'danger'
+                                    }
+                                  >
+                                    {prob.difficulty}
+                                  </Badge>
+                                </td>
+                                <td className="py-2.5 px-3.5 text-xs text-[var(--lp-text-secondary)] hidden md:table-cell">
+                                  {prob.topicTags.slice(0, 2).join(' · ')}
+                                </td>
+                                <td className="py-2.5 px-3.5">
+                                  <div className="flex items-center justify-end gap-1">
+                                    <IconButton
+                                      label={bookmarked ? `Remove bookmark for ${prob.title}` : `Bookmark ${prob.title}`}
+                                      size="sm"
+                                      onClick={() => void toggleBookmark(prob.id)}
+                                      className={bookmarked ? 'text-[var(--lp-accent)]' : ''}
                                     >
-                                      {isSolved && <Check className="w-3.5 h-3.5" />}
-                                    </button>
-                                  </td>
-                                  <td className="py-3 px-4">
-                                    <button
-                                      type="button"
+                                      <Bookmark className={`w-3.5 h-3.5 ${bookmarked ? 'fill-current' : ''}`} />
+                                    </IconButton>
+                                    <IconButton
+                                      label={`Notes for ${prob.title}`}
+                                      size="sm"
+                                      onClick={() => openQuickNote(prob)}
+                                      className={hasNote ? 'text-[var(--lp-accent)]' : ''}
+                                    >
+                                      <StickyNote className="w-3.5 h-3.5" />
+                                    </IconButton>
+                                    {customSheets.length > 0 && !isOwnedCustom && (
+                                      <IconButton
+                                        label={`Add ${prob.title} to custom sheet`}
+                                        size="sm"
+                                        onClick={() => setAddTargetProblem(prob)}
+                                      >
+                                        <FolderPlus className="w-3.5 h-3.5" />
+                                      </IconButton>
+                                    )}
+                                    {isOwnedCustom && (
+                                      <IconButton
+                                        label={`Remove ${prob.title} from sheet`}
+                                        size="sm"
+                                        onClick={() => void handleRemoveFromCustomSheet(prob.id)}
+                                      >
+                                        <MinusCircle className="w-3.5 h-3.5 text-[var(--lp-danger)]" />
+                                      </IconButton>
+                                    )}
+                                    <Button
+                                      variant="ghost"
+                                      size="sm"
+                                      rightIcon={<ArrowRight className="w-3 h-3" />}
                                       onClick={() => navigate('problem', { problemSlug: prob.slug })}
-                                      className="font-medium text-left hover:text-[#635BFF] transition-colors"
                                     >
-                                      {prob.title}
-                                    </button>
-                                    <div className="text-xs text-[#64748B] dark:text-[#94A3B8] mt-0.5">
-                                      {prob.topicTags.slice(0, 3).join(' · ')}
-                                    </div>
-                                  </td>
-                                  <td className="py-3 px-4 whitespace-nowrap">
-                                    <span
-                                      className={`text-xs font-semibold ${
-                                        prob.difficulty === 'Easy'
-                                          ? 'text-[#16A34A]'
-                                          : prob.difficulty === 'Medium'
-                                          ? 'text-amber-600 dark:text-amber-400'
-                                          : 'text-rose-600 dark:text-rose-400'
-                                      }`}
-                                    >
-                                      {prob.difficulty}
-                                    </span>
-                                  </td>
-                                  <td className="py-3 px-4 hidden md:table-cell">
-                                    <div className="flex items-center gap-3 text-xs">
-                                      <button
-                                        type="button"
-                                        onClick={() => navigate('problem', { problemSlug: prob.slug })}
-                                        className="inline-flex items-center gap-1 text-[#635BFF] font-medium hover:underline"
-                                      >
-                                        <span>Solve in Studio</span>
-                                      </button>
-
-                                      <button
-                                        type="button"
-                                        onClick={() => navigate('problem', { problemSlug: prob.slug })}
-                                        title="Built-in Launchpad editorial"
-                                        className="inline-flex items-center gap-1 text-[#64748B] dark:text-[#94A3B8] hover:text-[#111827] dark:hover:text-[#F8FAFC]"
-                                      >
-                                        <FileText className="w-3.5 h-3.5" />
-                                        <span>Editorial</span>
-                                      </button>
-                                    </div>
-                                  </td>
-                                  <td className="py-3 px-4 text-right whitespace-nowrap">
-                                    <div className="inline-flex items-center gap-1.5 relative">
-                                      <button
-                                        type="button"
-                                        onClick={() => void toggleBookmark(prob.id)}
-                                        aria-label="Toggle bookmark"
-                                        className={`p-1.5 rounded-md transition-colors ${
-                                          isBookmarked
-                                            ? 'text-[#635BFF] bg-[#635BFF]/10'
-                                            : 'text-[#64748B] hover:text-[#111827] dark:hover:text-[#F8FAFC]'
-                                        }`}
-                                      >
-                                        <Bookmark className="w-4 h-4" />
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => openQuickNote(prob)}
-                                        aria-label="Personal notes"
-                                        className={`p-1.5 rounded-md transition-colors ${
-                                          hasNote
-                                            ? 'text-[#16A34A] bg-[#16A34A]/10'
-                                            : 'text-[#64748B] hover:text-[#111827] dark:hover:text-[#F8FAFC]'
-                                        }`}
-                                      >
-                                        <StickyNote className="w-4 h-4" />
-                                      </button>
-                                      {customSheets.length > 0 && (
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            setAddingProblemId(
-                                              addingProblemId === prob.id ? null : prob.id
-                                            )
-                                          }
-                                          title="Add to custom sheet"
-                                          aria-label="Add to custom sheet"
-                                          className="p-1.5 rounded-md text-[#64748B] hover:text-[#111827] dark:hover:text-[#F8FAFC]"
-                                        >
-                                          <FolderPlus className="w-4 h-4" />
-                                        </button>
-                                      )}
-
-                                      {addingProblemId === prob.id && (
-                                        <div className="absolute right-0 top-9 z-20 w-48 rounded-lg bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B] shadow-lg p-1.5 text-left">
-                                          <div className="px-2 py-1 text-[11px] font-semibold text-[#64748B]">
-                                            Add to sheet
-                                          </div>
-                                          {customSheets.map((cs) => (
-                                            <button
-                                              key={cs.id}
-                                              type="button"
-                                              onClick={() =>
-                                                void handleAddToCustomSheet(cs.id, prob.id)
-                                              }
-                                              className="w-full text-left px-2 py-1.5 text-xs rounded hover:bg-[#F8FAFC] dark:hover:bg-[#1E293B] truncate"
-                                            >
-                                              {cs.title}
-                                            </button>
-                                          ))}
-                                        </div>
-                                      )}
-                                    </div>
-                                  </td>
-                                </tr>
-                              );
-                            })}
-                          </tbody>
-                        </table>
-                      </div>
+                                      Studio
+                                    </Button>
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
                     )}
                   </div>
                 )}
-              </div>
+              </section>
             );
           })}
-      </div>
+        </div>
+      )}
 
       {/* Create Custom Sheet Modal */}
-      {createOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/50"
-          onClick={() => setCreateOpen(false)}
-        >
-          <div
-            className="w-full max-w-lg rounded-xl bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B] p-6 space-y-4"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between">
-              <h3 className="font-display text-lg font-bold">Create Custom DSA Sheet</h3>
-              <button type="button" onClick={() => setCreateOpen(false)} className="p-1 text-[#64748B]">
-                <X className="w-4 h-4" />
-              </button>
+      <Modal
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        title="Create Custom DSA Sheet"
+        description="Curate your own private list from Launchpad's complete problems."
+        size="md"
+      >
+        <form onSubmit={handleCreateCustomSheet} className="space-y-4">
+          <Input
+            label="Sheet Title *"
+            required
+            value={customTitle}
+            onChange={(e) => setCustomTitle(e.target.value)}
+            placeholder="e.g. Weekend Revision Set"
+          />
+          <Input
+            label="Description"
+            value={customDesc}
+            onChange={(e) => setCustomDesc(e.target.value)}
+            placeholder="Focus areas or target timeline"
+          />
+          <div className="space-y-2">
+            <div className="text-xs font-medium text-[var(--lp-text-secondary)]">
+              Select Problems ({selectedProblemIds.length} selected)
             </div>
-            <form onSubmit={handleCreateCustomSheet} className="space-y-4">
-              <div>
-                <label className="block text-xs font-medium text-[#64748B] mb-1">Sheet Title</label>
-                <input
-                  type="text"
-                  required
-                  minLength={2}
-                  value={customTitle}
-                  onChange={(e) => setCustomTitle(e.target.value)}
-                  placeholder="e.g. Amazon Weekend Revision"
-                  className="w-full px-3 py-2 rounded-lg border border-[#E2E8F0] dark:border-[#1E293B] bg-[#F8FAFC] dark:bg-[#0B0F19] text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-[#64748B] mb-1">Description</label>
-                <input
-                  type="text"
-                  value={customDesc}
-                  onChange={(e) => setCustomDesc(e.target.value)}
-                  placeholder="Focused problems for upcoming interviews"
-                  className="w-full px-3 py-2 rounded-lg border border-[#E2E8F0] dark:border-[#1E293B] bg-[#F8FAFC] dark:bg-[#0B0F19] text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-[#64748B] mb-1.5">
-                  Select Initial Problems ({selectedProblemIds.length} selected)
-                </label>
-                <div className="max-h-48 overflow-y-auto rounded-lg border border-[#E2E8F0] dark:border-[#1E293B] divide-y divide-[#E2E8F0] dark:divide-[#1E293B]">
-                  {problems.map((p) => {
-                    const checked = selectedProblemIds.includes(p.id);
-                    return (
-                      <label
-                        key={p.id}
-                        className="flex items-center gap-3 px-3 py-2 text-xs cursor-pointer hover:bg-[#F8FAFC] dark:hover:bg-[#1E293B]/40"
-                      >
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() =>
-                            setSelectedProblemIds((prev) =>
-                              checked ? prev.filter((id) => id !== p.id) : [...prev, p.id]
-                            )
-                          }
-                        />
-                        <span className="flex-1 font-medium truncate">{p.title}</span>
-                        <span className="text-[#64748B]">{p.difficulty}</span>
-                      </label>
-                    );
-                  })}
-                </div>
-              </div>
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setCreateOpen(false)}
-                  className="px-4 py-2 rounded-lg border border-[#E2E8F0] dark:border-[#1E293B] text-xs font-semibold"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={creating}
-                  className="px-4 py-2 rounded-lg bg-[#635BFF] text-white text-xs font-semibold"
-                >
-                  {creating ? 'Creating...' : 'Create Sheet'}
-                </button>
-              </div>
-            </form>
+            <div className="max-h-48 overflow-y-auto divide-y divide-[var(--lp-divider)] rounded-[var(--lp-radius-md)] border border-[var(--lp-border)] bg-[var(--lp-surface-2)]">
+              {problems.map((p) => {
+                const picked = selectedProblemIds.includes(p.id);
+                return (
+                  <label
+                    key={p.id}
+                    className="flex items-center justify-between gap-2 px-3 py-2 text-xs cursor-pointer hover:bg-[var(--lp-surface-3)]"
+                  >
+                    <span className="flex items-center gap-2 min-w-0">
+                      <input
+                        type="checkbox"
+                        checked={picked}
+                        onChange={() =>
+                          setSelectedProblemIds((prev) =>
+                            picked ? prev.filter((id) => id !== p.id) : [...prev, p.id]
+                          )
+                        }
+                        className="accent-[#D6AD70]"
+                      />
+                      <span className="truncate text-[var(--lp-text)]">{p.title}</span>
+                    </span>
+                    <span className="text-[10px] font-mono text-[var(--lp-text-subtle)] shrink-0">
+                      {p.difficulty}
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
           </div>
-        </div>
-      )}
+          <div className="flex justify-end gap-2 pt-2">
+            <Button variant="secondary" size="sm" onClick={() => setCreateOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" size="sm" loading={creating}>
+              Create Sheet
+            </Button>
+          </div>
+        </form>
+      </Modal>
 
-      {/* Quick Notes Modal */}
-      {noteProblem && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/50"
-          onClick={() => setNoteProblem(null)}
-        >
-          <div
-            className="w-full max-w-lg rounded-xl bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B] p-6 space-y-4"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between">
-              <h3 className="font-display text-base font-bold truncate">
-                Notes · {noteProblem.title}
-              </h3>
-              <button type="button" onClick={() => setNoteProblem(null)} className="p-1 text-[#64748B]">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <textarea
-              rows={6}
-              value={noteDraft}
-              onChange={(e) => setNoteDraft(e.target.value)}
-              placeholder="Write intuition, edge cases, and complexity takeaways..."
-              className="w-full p-3 rounded-lg border border-[#E2E8F0] dark:border-[#1E293B] bg-[#F8FAFC] dark:bg-[#0B0F19] text-sm focus:outline-none focus:border-[#635BFF]"
-            />
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setNoteProblem(null)}
-                className="px-4 py-2 rounded-lg border border-[#E2E8F0] dark:border-[#1E293B] text-xs font-semibold"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={savingNote}
-                onClick={() => void handleSaveQuickNote()}
-                className="px-4 py-2 rounded-lg bg-[#635BFF] text-white text-xs font-semibold"
-              >
-                {savingNote ? 'Saving...' : 'Save Notes'}
-              </button>
-            </div>
+      {/* Edit Custom Sheet Modal */}
+      <Modal
+        open={editOpen}
+        onClose={() => setEditOpen(false)}
+        title="Edit Custom Sheet"
+        size="sm"
+      >
+        <form onSubmit={handleEditCustomSheet} className="space-y-4">
+          <Input
+            label="Title *"
+            required
+            value={editTitle}
+            onChange={(e) => setEditTitle(e.target.value)}
+          />
+          <Input
+            label="Description"
+            value={editDesc}
+            onChange={(e) => setEditDesc(e.target.value)}
+          />
+          <div className="flex justify-end gap-2 pt-2">
+            <Button variant="secondary" size="sm" onClick={() => setEditOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" size="sm" loading={savingEdit}>
+              Save Changes
+            </Button>
           </div>
+        </form>
+      </Modal>
+
+      {/* Add to Custom Sheet Modal */}
+      <Modal
+        open={Boolean(addTargetProblem)}
+        onClose={() => setAddTargetProblem(null)}
+        title="Add to custom sheet"
+        description={addTargetProblem?.title}
+        size="sm"
+      >
+        <div className="space-y-2">
+          {customSheets.map((cs) => (
+            <button
+              key={cs.id}
+              type="button"
+              disabled={addingBusy}
+              onClick={() => addTargetProblem && void handleAddToCustomSheet(cs.id, addTargetProblem.id)}
+              className="w-full text-left px-3.5 py-2.5 rounded-[var(--lp-radius-md)] border border-[var(--lp-border)] bg-[var(--lp-surface-2)] hover:border-[var(--lp-accent)] text-sm font-medium text-[var(--lp-text)] transition-colors"
+            >
+              {cs.title}
+            </button>
+          ))}
         </div>
-      )}
-    </div>
+      </Modal>
+
+      {/* Quick Personal Note Modal */}
+      <Modal
+        open={Boolean(noteProblem)}
+        onClose={() => setNoteProblem(null)}
+        title="Personal Note"
+        description={noteProblem?.title}
+        size="md"
+        footer={
+          <>
+            <Button variant="secondary" size="sm" onClick={() => setNoteProblem(null)}>
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              loading={savingNote}
+              onClick={() => void handleSaveQuickNote()}
+            >
+              Save Note
+            </Button>
+          </>
+        }
+      >
+        <textarea
+          rows={6}
+          value={noteDraft}
+          onChange={(e) => setNoteDraft(e.target.value)}
+          placeholder="Record key intuition, edge cases, or time/space trade-offs..."
+          className="w-full rounded-[var(--lp-radius-md)] bg-[var(--lp-surface-2)] border border-[var(--lp-border)] p-3 text-sm text-[var(--lp-text)] placeholder:text-[var(--lp-text-muted)] focus:border-[var(--lp-accent)] focus:outline-none"
+        />
+      </Modal>
+
+      {/* Delete Custom Sheet Confirmation */}
+      <ConfirmationDialog
+        open={Boolean(deleteTargetId)}
+        onClose={() => setDeleteTargetId(null)}
+        onConfirm={handleConfirmDelete}
+        title="Delete custom sheet?"
+        description="This permanently removes the custom sheet and its problem mappings. Your solved progress and personal notes stay intact."
+        confirmLabel="Delete Sheet"
+        destructive
+        loading={deleting}
+      />
+    </PageContainer>
   );
 }

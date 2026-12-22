@@ -32,7 +32,7 @@ export const ONBOARDING_GOALS = [
   'Prepare for technical interviews',
   'Improve aptitude and reasoning',
   'Prepare for product-based companies',
-  'Build overall software engineering skills',
+  'Build software engineering skills',
 ] as const;
 
 export const CAREER_PATHS = [
@@ -136,7 +136,7 @@ export function buildPersonalizedPlan(params: {
   const isBeginner =
     params.dsaLevel === 'complete_beginner' ||
     params.dsaLevel === 'beginner' ||
-    (params.solvedCount < 3 && params.dsaLevel !== 'advanced');
+    (!params.dsaLevel && params.solvedCount < 3);
   const wantsSql =
     goalsLower.some((g) => g.includes('sql') || g.includes('database')) ||
     careerLower.includes('data') ||
@@ -170,9 +170,9 @@ export function buildPersonalizedPlan(params: {
     id: 'practice',
     title: isBeginner
       ? `Solve ${params.dailyGoal} Easy DSA Problem${params.dailyGoal === 1 ? '' : 's'}`
-      : params.solvedCount >= 10
+      : params.dsaLevel === 'advanced'
       ? `Solve ${params.dailyGoal} Medium/Hard Problem${params.dailyGoal === 1 ? '' : 's'}`
-      : `Solve ${params.dailyGoal} Topic-wise Problem${params.dailyGoal === 1 ? '' : 's'}`,
+      : `Solve ${params.dailyGoal} Medium DSA Problem${params.dailyGoal === 1 ? '' : 's'}`,
     subtitle: `Use ${langLabel} inside Launchpad DSA Sheets & Practice.`,
     minutes: practiceMins,
     targetView: params.dsaLevel === 'advanced' ? 'practice' : 'sheets',

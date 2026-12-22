@@ -34,6 +34,7 @@ export interface UserProfile {
   onboardingCompletedAt: string | null;
   tourCompletedAt: string | null;
   checklistDismissedAt: string | null;
+  pinnedSubjects?: string[];
 }
 
 export interface DSASheet {
@@ -210,6 +211,54 @@ export interface CatalogPayload {
   userRoadmapProgress: Record<string, string[]>;
 }
 
+export interface DashboardSubjectSummary {
+  id: string;
+  slug: string;
+  title: string;
+  category: SubjectCategory;
+  level: 'Beginner' | 'Intermediate' | 'Advanced';
+  estimatedHours: number;
+  lessonCount: number;
+  completedCount: number;
+}
+
+export interface DashboardContinueLesson {
+  subjectId: string;
+  subjectTitle: string;
+  lessonId: string;
+  lessonTitle: string;
+  completedCount: number;
+  totalCount: number;
+}
+
+export interface PublicOverviewPayload {
+  publishedSubjects: number;
+  publishedLessons: number;
+  guidesCount: number;
+  practiceQuestionsCount: number;
+  aptitudeCount: number;
+  solutionsCount: number;
+  multiLangSolutionsCount: number;
+  problemsCount: number;
+  sheetsCount: number;
+  roadmapsCount: number;
+  subjects: Array<{
+    id: string;
+    slug: string;
+    title: string;
+    category: SubjectCategory;
+    level: string;
+    estimatedHours: number;
+    lessonCount: number;
+  }>;
+  sampleProblems: Array<{
+    slug: string;
+    title: string;
+    difficulty: Difficulty;
+    topicTags: string[];
+  }>;
+}
+
 export interface DashboardStats {
   totalProblems: number;
   solvedCount: number;
@@ -233,6 +282,21 @@ export interface DashboardStats {
   recentProblems: Problem[];
   dailyChallengeProblem: Problem | null;
   achievements: Achievement[];
+  completedLessonsCount?: number;
+  totalPublishedLessons?: number;
+  studyDaysThisWeek?: number;
+  todayActionsCount?: number;
+  pinnedSubjects?: string[];
+  subjectsSummary?: DashboardSubjectSummary[];
+  continueLesson?: DashboardContinueLesson | null;
+  recommendedProblem?: {
+    id: string;
+    slug: string;
+    title: string;
+    difficulty: Difficulty;
+    topicTags: string[];
+    reason: string;
+  } | null;
 }
 
 export interface ExecutionResult {

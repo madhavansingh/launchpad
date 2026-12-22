@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-label="Launchpad logo">
+  <!-- Near-black squircle background with subtle architectural edge -->
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="#0E0E0E" stroke="#292929" stroke-width="2" />
+  <!-- Geometric ivory "L" anchor -->
+  <path
+    d="M16 16H24.5V40H43V48H16Z"
+    fill="#F5F5F2"
+  />
+  <!-- Warm bronze precision ascent vector (clean architectural gap from L) -->
+  <path
+    d="M32 16H48V32L41.5 25.5L32.5 34.5L27 29L36 20Z"
+    fill="#D6AD70"
+  />
+</svg>

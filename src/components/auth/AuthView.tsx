@@ -11,8 +11,9 @@ import {
   Rocket,
   User,
 } from 'lucide-react';
-import { useApp } from '../../context/AppContext.tsx';
+import { sanitizeReturnPath, useApp } from '../../context/AppContext.tsx';
 import { apiFetch, resolveApiUrl } from '../../lib/api.ts';
+import { Button, Input, SegmentedControl } from '../ui/index.ts';
 
 function GoogleGIcon() {
   return (
@@ -45,21 +46,35 @@ const AUTH_ERROR_MESSAGES: Record<string, string> = {
   google_invalid_token: 'Unable to verify your Google identity token. Please try again.',
   google_auth_failed: 'Google authentication failed. Please try again or use email/password.',
   google_session_unavailable:
-    'Google verified your account, but your browser could not store the cross-site session. Please try again or sign in with email and password.',
+    'Google verified your account, but your browser could not store the session. Please try again or sign in with email and password.',
   account_disabled: 'This account has been deactivated. Contact your administrator.',
 };
 
-function getPasswordStrength(pw: string): { label: string; score: number; color: string } {
-  if (!pw) return { label: '', score: 0, color: 'bg-[#E2E8F0]' };
+function getPasswordStrength(pw: string): { label: string; score: number; toneClass: string } {
+  if (!pw) return { label: '', score: 0, toneClass: 'bg-[var(--lp-surface-3)]' };
   let score = 0;
   if (pw.length >= 6) score++;
   if (pw.length >= 10) score++;
   if (/[A-Z]/.test(pw) && /[a-z]/.test(pw)) score++;
   if (/\d/.test(pw) && /[^A-Za-z0-9]/.test(pw)) score++;
-  if (score <= 1) return { label: 'Weak', score: 1, color: 'bg-rose-500' };
-  if (score === 2) return { label: 'Fair', score: 2, color: 'bg-amber-500' };
-  if (score === 3) return { label: 'Good', score: 3, color: 'bg-sky-500' };
-  return { label: 'Strong', score: 4, color: 'bg-[#16A34A]' };
+  if (score <= 1) return { label: 'Weak', score: 1, toneClass: 'bg-[var(--lp-danger)]' };
+  if (score === 2) return { label: 'Fair', score: 2, toneClass: 'bg-[var(--lp-warning)]' };
+  if (score === 3) return { label: 'Good', score: 3, toneClass: 'bg-[var(--lp-accent)]' };
+  return { label: 'Strong', score: 4, toneClass: 'bg-[var(--lp-success)]' };
+}
+
+function normalizeAuthError(err: unknown): string {
+  const msg = err instanceof Error ? err.message : 'Authentication failed.';
+  if (/unable to reach|took too long|network/i.test(msg)) {
+    return 'Unable to reach the Launchpad server right now. Check your connection and try again.';
+  }
+  if (/401|invalid email or password|invalid credentials/i.test(msg)) {
+    return 'Invalid email address or password. Please check and try again.';
+  }
+  if (/503|database temporarily unavailable/i.test(msg)) {
+    return 'The service is temporarily busy. Please wait a moment and try again.';
+  }
+  return msg;
 }
 
 export function AuthView() {
@@ -94,10 +109,25 @@ export function AuthView() {
   const pwStrength = getPasswordStrength(password);
 
   const handleGoogleAuth = () => {
+    if (loading || googleLoading) return;
     setError(null);
     if (googleConfigured === false) {
       setError(AUTH_ERROR_MESSAGES.google_not_configured);
       return;
+    }
+    const params = new URLSearchParams(window.location.search);
+    const nextRaw = params.get('next');
+    const safeNext = sanitizeReturnPath(nextRaw);
+    if (safeNext) {
+      try {
+        window.sessionStorage.setItem('launchpad_return_to', safeNext);
+      } catch {
+        // ignore storage errors
+      }
+    } else if (nextRaw) {
+      params.delete('next');
+      const nextSearch = params.toString();
+      window.history.replaceState({}, '', `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}`);
     }
     setGoogleLoading(true);
     window.location.href = resolveApiUrl('/api/auth/google');
@@ -107,6 +137,7 @@ export function AuthView() {
     e.preventDefault();
     if (loading || googleLoading) return;
     setError(null);
+
     const cleanEmail = email.trim().toLowerCase();
     if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
       setError('Please enter a valid email address.');
@@ -114,6 +145,10 @@ export function AuthView() {
     }
 
     if (mode === 'register') {
+      if (name.trim().length < 2) {
+        setError('Please enter your full name (at least 2 characters).');
+        return;
+      }
       if (password.length < 6) {
         setError('Password must be at least 6 characters.');
         return;
@@ -122,6 +157,9 @@ export function AuthView() {
         setError('Passwords do not match.');
         return;
       }
+    } else if (!password) {
+      setError('Please enter your password.');
+      return;
     }
 
     setLoading(true);
@@ -136,188 +174,131 @@ export function AuthView() {
         });
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Authentication failed.');
+      setError(normalizeAuthError(err));
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="min-h-screen grid lg:grid-cols-12 bg-[#F8FAFC] dark:bg-[#0B0F19]">
-      {/* Left Branding Panel (Desktop Split Screen) */}
-      <aside className="hidden lg:flex lg:col-span-5 flex-col justify-between p-10 xl:p-12 bg-[#0F172A] text-white relative overflow-hidden">
-        <div
-          className="absolute inset-0 opacity-[0.07]"
-          style={{
-            backgroundImage:
-              'linear-gradient(to right, #94A3B8 1px, transparent 1px), linear-gradient(to bottom, #94A3B8 1px, transparent 1px)',
-            backgroundSize: '36px 36px',
-          }}
-        />
-        <div className="relative z-10 flex items-center justify-between">
-          <button
-            type="button"
-            onClick={() => navigate('landing')}
-            className="inline-flex items-center gap-2.5 text-left"
-          >
-            <span className="w-8 h-8 rounded-lg bg-[#635BFF] text-white flex items-center justify-center">
-              <Rocket className="w-4 h-4" />
-            </span>
-            <span className="font-display text-lg font-bold tracking-tight">Launchpad</span>
-          </button>
-          <span className="text-[11px] font-medium px-2.5 py-1 rounded-full bg-white/10 text-slate-200">
-            Campus Placement Platform
+    <div className="min-h-screen grid lg:grid-cols-12 bg-[var(--lp-bg)] text-[var(--lp-text)]">
+      {/* Left Minimal Editorial Panel (Desktop Split Layout) */}
+      <aside className="hidden lg:flex lg:col-span-5 flex-col justify-between p-10 xl:p-14 bg-[var(--lp-sidebar)] border-r border-[var(--lp-divider)]">
+        <button
+          type="button"
+          onClick={() => navigate('landing')}
+          className="inline-flex items-center gap-2.5 text-left w-fit"
+        >
+          <span className="w-7 h-7 rounded-[var(--lp-radius-md)] bg-[var(--lp-accent-subtle)] border border-[var(--lp-accent-border)] text-[var(--lp-accent)] flex items-center justify-center">
+            <Rocket className="w-4 h-4" aria-hidden="true" />
           </span>
-        </div>
+          <span className="font-display text-[15px] font-bold tracking-tight">Launchpad</span>
+        </button>
 
-        <div className="relative z-10 space-y-8 my-auto py-8">
+        <div className="space-y-8 max-w-md">
           <div className="space-y-3">
-            <h1 className="font-display text-3xl xl:text-4xl font-bold leading-tight tracking-tight">
-              Your structured path from fundamentals to placement readiness.
+            <div className="lp-type-eyebrow text-[var(--lp-accent)]">Campus Placement Workspace</div>
+            <h1 className="font-display text-3xl font-bold tracking-tight leading-tight">
+              A focused home for serious preparation.
             </h1>
-            <p className="text-sm text-slate-300 leading-relaxed max-w-md">
-              One independent workspace for DSA practice, Core CS mastery, interactive SQL drills,
-              and campus assessments.
+            <p className="text-sm text-[var(--lp-text-secondary)] leading-relaxed">
+              Continue your DSA sheets, structured courses, SQL sandbox drills, and placement
+              assessments in one persistent account.
             </p>
           </div>
 
-          <div className="space-y-4">
+          <div className="space-y-4 pt-2 border-t border-[var(--lp-divider)]">
             {[
-              {
-                icon: <Code2 className="w-4 h-4 text-[#A5B4FC]" />,
-                title: 'Master DSA and programming',
-                desc: 'Practice across C++, Java, and Python with built-in editorials and hints.',
-              },
-              {
-                icon: <BookOpen className="w-4 h-4 text-[#A5B4FC]" />,
-                title: 'Learn core computer science',
-                desc: 'Structured notes for DBMS, OS, Computer Networks, OOP, and SQL sandbox.',
-              },
-              {
-                icon: <Briefcase className="w-4 h-4 text-[#A5B4FC]" />,
-                title: 'Prepare for placements',
-                desc: 'Track assignments, attendance, aptitude drills, and timed mock assessments.',
-              },
-            ].map((item) => (
-              <div key={item.title} className="flex items-start gap-3">
-                <div className="w-8 h-8 rounded-lg bg-white/10 flex items-center justify-center shrink-0 mt-0.5">
-                  {item.icon}
+              { icon: Code2, label: 'DSA sheets, hints, notes & reference solutions' },
+              { icon: BookOpen, label: 'Independent courses, guides & aptitude bank' },
+              { icon: Briefcase, label: 'Core CS revision & campus assessment tracking' },
+            ].map((item) => {
+              const Icon = item.icon;
+              return (
+                <div key={item.label} className="flex items-center gap-3 text-xs text-[var(--lp-text-secondary)]">
+                  <Icon className="w-4 h-4 text-[var(--lp-accent)] shrink-0" aria-hidden="true" />
+                  <span>{item.label}</span>
                 </div>
-                <div>
-                  <div className="text-sm font-semibold text-white">{item.title}</div>
-                  <div className="text-xs text-slate-400 mt-0.5">{item.desc}</div>
-                </div>
-              </div>
-            ))}
-          </div>
-
-          {/* Subtle product visual */}
-          <div className="rounded-xl border border-white/10 bg-white/5 p-4 space-y-2.5 max-w-sm">
-            <div className="flex items-center justify-between text-[11px] text-slate-300">
-              <span className="font-mono">launchpad / workspace</span>
-              <span className="text-emerald-400 font-medium">Synced</span>
-            </div>
-            <div className="space-y-2">
-              {['Arrays & Hashing', 'SQL Window Functions', 'OS Scheduling'].map((lbl, idx) => (
-                <div key={lbl} className="space-y-1">
-                  <div className="flex justify-between text-[10px] text-slate-400">
-                    <span>{lbl}</span>
-                    <span>{idx === 0 ? 'In Progress' : idx === 1 ? 'Sandbox Ready' : 'Core Track'}</span>
-                  </div>
-                  <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
-                    <div
-                      className="h-full bg-[#635BFF] rounded-full"
-                      style={{ width: idx === 0 ? '72%' : idx === 1 ? '55%' : '40%' }}
-                    />
-                  </div>
-                </div>
-              ))}
-            </div>
+              );
+            })}
           </div>
         </div>
 
-        <div className="relative z-10 text-xs text-slate-400">
-          Launchpad Independent Educational Platform
+        <div className="text-xs text-[var(--lp-text-subtle)]">
+          Launchpad · Independent Educational Platform
         </div>
       </aside>
 
       {/* Right Authentication Form Panel */}
       <main className="lg:col-span-7 flex flex-col justify-center px-4 py-8 sm:px-8 lg:px-12">
-        <div className="w-full max-w-[440px] mx-auto">
+        <div className="w-full max-w-[420px] mx-auto space-y-5 lp-animate-fade-in">
           <button
             type="button"
             onClick={() => navigate('landing')}
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-[#64748B] dark:text-[#94A3B8] hover:text-[#111827] dark:hover:text-[#F8FAFC] mb-5"
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--lp-text-secondary)] hover:text-[var(--lp-text)] transition-colors"
           >
-            <ArrowLeft className="w-3.5 h-3.5" />
+            <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Back to Launchpad</span>
           </button>
 
-          <div className="rounded-2xl bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B] shadow-sm p-6 sm:p-8 space-y-5">
+          <div className="rounded-[var(--lp-radius-xl)] bg-[var(--lp-surface-1)] border border-[var(--lp-border)] p-6 sm:p-8 space-y-5">
             <div className="flex items-center gap-2.5 lg:hidden">
-              <span className="w-7 h-7 rounded-md bg-[#635BFF] text-white flex items-center justify-center">
-                <Rocket className="w-4 h-4" />
+              <span className="w-7 h-7 rounded-[var(--lp-radius-md)] bg-[var(--lp-accent-subtle)] border border-[var(--lp-accent-border)] text-[var(--lp-accent)] flex items-center justify-center">
+                <Rocket className="w-4 h-4" aria-hidden="true" />
               </span>
-              <span className="font-display text-lg font-bold">Launchpad</span>
+              <span className="font-display text-[15px] font-bold">Launchpad</span>
             </div>
 
-            <div>
-              <h2 className="font-display text-2xl font-bold tracking-tight text-[#111827] dark:text-[#F8FAFC]">
-                {mode === 'login' ? 'Welcome back' : 'Create your student account'}
+            <div className="space-y-1">
+              <h2 className="font-display text-xl font-bold tracking-tight">
+                {mode === 'login' ? 'Sign in to Launchpad' : 'Create your account'}
               </h2>
-              <p className="text-xs sm:text-sm text-[#64748B] dark:text-[#94A3B8] mt-1">
+              <p className="text-xs text-[var(--lp-text-secondary)]">
                 {mode === 'login'
-                  ? 'Sign in to continue your DSA sheets, courses, and assessments.'
-                  : 'Start learning with your own persistent Launchpad workspace.'}
+                  ? 'Pick up right where you left off across sheets, courses, and progress.'
+                  : 'Quick signup — you will personalize your goals right after creating your account.'}
               </p>
             </div>
 
-            {/* Mode Switcher — Sign In and Create Account */}
-            <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#F8FAFC] dark:bg-[#0B0F19] border border-[#E2E8F0] dark:border-[#1E293B]">
-              {(
-                [
-                  ['login', 'Sign In'],
-                  ['register', 'Create Account'],
-                ] as const
-              ).map(([m, label]) => (
-                <button
-                  key={m}
-                  type="button"
-                  onClick={() => {
-                    setMode(m);
-                    setError(null);
-                  }}
-                  className={`py-2 text-xs font-semibold rounded-lg transition-all ${
-                    mode === m
-                      ? 'bg-white dark:bg-[#111827] text-[#111827] dark:text-[#F8FAFC] shadow-xs'
-                      : 'text-[#64748B] dark:text-[#94A3B8] hover:text-[#111827] dark:hover:text-[#F8FAFC]'
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+            {/* Strictly two tabs: Sign In & Create Account */}
+            <SegmentedControl
+              ariaLabel="Authentication mode"
+              size="md"
+              className="w-full grid grid-cols-2"
+              value={mode}
+              onChange={(next) => {
+                setMode(next);
+                setError(null);
+              }}
+              items={[
+                { id: 'login', label: 'Sign In' },
+                { id: 'register', label: 'Create Account' },
+              ]}
+            />
 
-            {/* Official Google Sign-In Button */}
-            <button
-              type="button"
-              disabled={googleLoading || loading}
+            {/* Google OAuth Button — uses same-origin /api/auth/google */}
+            <Button
+              variant="secondary"
+              size="lg"
+              className="w-full justify-center"
+              loading={googleLoading}
+              disabled={loading}
               onClick={handleGoogleAuth}
-              className="w-full py-2.5 px-4 rounded-xl border border-[#CBD5E1] dark:border-[#334155] bg-white dark:bg-[#0B0F19] hover:bg-[#F8FAFC] dark:hover:bg-[#1E293B] text-sm font-medium text-[#111827] dark:text-[#F8FAFC] flex items-center justify-center gap-2.5 transition-colors disabled:opacity-60"
+              leftIcon={<GoogleGIcon />}
             >
-              <GoogleGIcon />
-              <span>{googleLoading ? 'Redirecting to Google...' : 'Continue with Google'}</span>
-            </button>
+              {googleLoading ? 'Redirecting to Google...' : 'Continue with Google'}
+            </Button>
+
             {googleConfigured === false && (
-              <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8] text-center -mt-3">
-                Google OAuth awaits server credentials (<code className="font-mono">GOOGLE_CLIENT_ID</code>). Email/password is active.
+              <p className="text-[11px] text-[var(--lp-text-subtle)] text-center -mt-2">
+                Google Sign-In is not configured on this server. Use email and password below.
               </p>
             )}
 
             {error && (
               <div
                 role="alert"
-                className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-xs text-rose-700 dark:text-rose-300"
+                className="px-3.5 py-2.5 rounded-[var(--lp-radius-md)] bg-[var(--lp-danger-subtle)] border border-[var(--lp-danger-border)] text-xs text-[var(--lp-danger)] leading-relaxed"
               >
                 {error}
               </div>
@@ -325,107 +306,93 @@ export function AuthView() {
 
             <form onSubmit={handleSubmit} className="space-y-3.5" noValidate>
               {mode === 'register' && (
-                <div>
-                  <label htmlFor="auth-name" className="block text-xs font-medium text-[#334155] dark:text-[#CBD5E1] mb-1">
-                    Full Name
-                  </label>
-                  <div className="relative">
-                    <User className="w-4 h-4 text-[#94A3B8] absolute left-3 top-2.5" />
-                    <input
-                      id="auth-name"
-                      type="text"
-                      required
-                      value={name}
-                      onChange={(e) => setName(e.target.value)}
-                      placeholder="Asha Verma"
-                      className="w-full pl-9 pr-3 py-2 rounded-xl border border-[#E2E8F0] dark:border-[#1E293B] bg-[#F8FAFC] dark:bg-[#0B0F19] text-sm focus:outline-none focus:ring-2 focus:ring-[#635BFF]/40"
-                    />
-                  </div>
-                </div>
+                <Input
+                  id="auth-name"
+                  label="Full Name"
+                  type="text"
+                  required
+                  autoComplete="name"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="Asha Verma"
+                  leftIcon={<User className="w-4 h-4" />}
+                />
               )}
 
-              <div>
-                <label htmlFor="auth-email" className="block text-xs font-medium text-[#334155] dark:text-[#CBD5E1] mb-1">
-                  Email Address
-                </label>
-                <div className="relative">
-                  <Mail className="w-4 h-4 text-[#94A3B8] absolute left-3 top-2.5" />
-                  <input
-                    id="auth-email"
-                    type="email"
-                    required
-                    autoComplete="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="student@college.edu"
-                    className="w-full pl-9 pr-3 py-2 rounded-xl border border-[#E2E8F0] dark:border-[#1E293B] bg-[#F8FAFC] dark:bg-[#0B0F19] text-sm focus:outline-none focus:ring-2 focus:ring-[#635BFF]/40"
-                  />
-                </div>
-              </div>
+              <Input
+                id="auth-email"
+                label="Email Address"
+                type="email"
+                required
+                autoComplete="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="student@college.edu"
+                leftIcon={<Mail className="w-4 h-4" />}
+              />
 
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label htmlFor="auth-password" className="block text-xs font-medium text-[#334155] dark:text-[#CBD5E1]">
-                    Password
-                  </label>
-                </div>
-                <div className="relative">
-                  <Lock className="w-4 h-4 text-[#94A3B8] absolute left-3 top-2.5" />
-                  <input
-                    id="auth-password"
-                    type={showPassword ? 'text' : 'password'}
-                    required
-                    autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Enter your password"
-                    className="w-full pl-9 pr-10 py-2 rounded-xl border border-[#E2E8F0] dark:border-[#1E293B] bg-[#F8FAFC] dark:bg-[#0B0F19] text-sm focus:outline-none focus:ring-2 focus:ring-[#635BFF]/40"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword((s) => !s)}
-                    aria-label={showPassword ? 'Hide password' : 'Show password'}
-                    className="absolute right-3 top-2.5 text-[#94A3B8] hover:text-[#334155] dark:hover:text-white"
-                  >
-                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  </button>
-                </div>
+              <div className="space-y-1.5">
+                <Input
+                  id="auth-password"
+                  label="Password"
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Enter your password"
+                  leftIcon={<Lock className="w-4 h-4" />}
+                  rightSlot={
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((s) => !s)}
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      className="p-1 text-[var(--lp-text-muted)] hover:text-[var(--lp-text)] transition-colors rounded-[var(--lp-radius-sm)]"
+                    >
+                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  }
+                />
                 {mode === 'register' && password && (
-                  <div className="mt-1.5 space-y-1">
+                  <div className="space-y-1 pt-0.5">
                     <div className="grid grid-cols-4 gap-1">
                       {[1, 2, 3, 4].map((lvl) => (
                         <div
                           key={lvl}
-                          className={`h-1 rounded-full ${pwStrength.score >= lvl ? pwStrength.color : 'bg-[#E2E8F0] dark:bg-[#1E293B]'}`}
+                          className={`h-1 rounded-full transition-colors ${
+                            pwStrength.score >= lvl ? pwStrength.toneClass : 'bg-[var(--lp-surface-3)]'
+                          }`}
                         />
                       ))}
                     </div>
-                    <div className="text-[11px] text-[#64748B]">Strength: {pwStrength.label}</div>
+                    <div className="text-[11px] text-[var(--lp-text-subtle)]">
+                      Password strength: <span className="font-medium text-[var(--lp-text-secondary)]">{pwStrength.label}</span>
+                    </div>
                   </div>
                 )}
               </div>
 
               {mode === 'register' && (
-                <div>
-                  <label htmlFor="auth-confirm" className="block text-xs font-medium text-[#334155] dark:text-[#CBD5E1] mb-1">
-                    Confirm Password
-                  </label>
-                  <input
-                    id="auth-confirm"
-                    type={showPassword ? 'text' : 'password'}
-                    required
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    placeholder="Re-enter your password"
-                    className="w-full px-3 py-2 rounded-xl border border-[#E2E8F0] dark:border-[#1E293B] bg-[#F8FAFC] dark:bg-[#0B0F19] text-sm focus:outline-none focus:ring-2 focus:ring-[#635BFF]/40"
-                  />
-                </div>
+                <Input
+                  id="auth-confirm"
+                  label="Confirm Password"
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  autoComplete="new-password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  placeholder="Re-enter your password"
+                  leftIcon={<Lock className="w-4 h-4" />}
+                />
               )}
 
-              <button
+              <Button
                 type="submit"
-                disabled={loading || googleLoading}
-                className="w-full py-2.5 px-4 rounded-xl bg-[#635BFF] hover:bg-[#5249F5] text-white text-sm font-semibold transition-colors disabled:opacity-60 mt-1"
+                variant="primary"
+                size="lg"
+                className="w-full justify-center mt-1"
+                loading={loading}
+                disabled={googleLoading}
               >
                 {loading
                   ? mode === 'login'
@@ -433,8 +400,8 @@ export function AuthView() {
                     : 'Creating account...'
                   : mode === 'login'
                   ? 'Sign In'
-                  : 'Create Student Account'}
-              </button>
+                  : 'Create Account'}
+              </Button>
             </form>
           </div>
         </div>

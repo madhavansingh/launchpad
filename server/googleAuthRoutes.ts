@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import express, { type Router, type Request, type Response } from 'express';
 import { OAuth2Client } from 'google-auth-library';
 import { prisma } from './db.ts';
+import { wrapAsyncRouter } from './asyncHandler.ts';
 import { createRateLimiter, createSession, hashSecret } from './auth.ts';
 
 const OAUTH_TX_COOKIE = 'launchpad_oauth_tx';
@@ -98,7 +99,7 @@ function clearTxCookie(res: Response): void {
 }
 
 export function createGoogleAuthRouter(): Router {
-  const router = express.Router();
+  const router = wrapAsyncRouter(express.Router());
   const limiter = createRateLimiter('google_oauth', 25, 60_000);
 
   // Safe public status check (never exposes client secret)

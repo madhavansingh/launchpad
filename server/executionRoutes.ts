@@ -2,12 +2,18 @@ import crypto from 'crypto';
 import express, { type Router } from 'express';
 import { z } from 'zod';
 import { prisma } from './db.ts';
+import { wrapAsyncRouter } from './asyncHandler.ts';
 import { type AuthenticatedRequest, createRateLimiter, requireAuth } from './auth.ts';
 import { executeInIsolatedSandbox, JUDGE0_LANGUAGES, outputsMatch } from './executionService.ts';
-import { gradeSqlSubmission, runInEphemeralSqlSandbox, SQL_PROBLEMS } from './sqlSandbox.ts';
+import {
+  getSqlProblemSampleTables,
+  gradeSqlSubmission,
+  runInEphemeralSqlSandbox,
+  SQL_PROBLEMS,
+} from './sqlSandbox.ts';
 
 export function createExecutionAndSqlRouter(): Router {
-  const router = express.Router();
+  const router = wrapAsyncRouter(express.Router());
   const execLimiter = createRateLimiter('exec_v2', 20, 60_000);
 
   // --- PINNED LANGUAGE RUNTIMES ---
@@ -131,11 +137,17 @@ export function createExecutionAndSqlRouter(): Router {
   });
 
   // --- ISOLATED WASM SQL SANDBOX (ZERO production Supabase exposure!) ---
-  router.get('/sql/problems', (_req, res) => {
+  router.get('/sql/problems', async (_req, res) => {
     // Reference queries strictly stripped from student payload!
-    res.json({
-      problems: SQL_PROBLEMS.map(({ referenceQuery: _rq, ...pub }) => pub),
-    });
+    const problems = await Promise.all(
+      SQL_PROBLEMS.map(async ({ referenceQuery: _rq, seedSql: _ss, ...pub }) => ({
+        ...pub,
+        sampleTables: await getSqlProblemSampleTables(
+          SQL_PROBLEMS.find((p) => p.id === pub.id)!
+        ),
+      }))
+    );
+    res.json({ problems });
   });
 
   router.post('/sql/execute', execLimiter, async (req, res) => {

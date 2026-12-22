@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import express, { type Router } from 'express';
 import { z } from 'zod';
 import { prisma } from './db.ts';
+import { wrapAsyncRouter } from './asyncHandler.ts';
 import { type AuthenticatedRequest, requireAuth, requireTeacherOrAdmin } from './auth.ts';
 
 async function canManageBatch(userId: string, role: string, batchId: string | null): Promise<boolean> {
@@ -16,7 +17,7 @@ async function canManageBatch(userId: string, role: string, batchId: string | nu
 }
 
 export function createAssessmentRouter(): Router {
-  const router = express.Router();
+  const router = wrapAsyncRouter(express.Router());
 
   // ==========================================
   // TEACHER / ADMIN EXAM MANAGEMENT
@@ -233,6 +234,15 @@ export function createAssessmentRouter(): Router {
         res.status(403).json({ error: 'Forbidden: you are not enrolled in this examination batch.' });
         return;
       }
+    }
+    const nowCheck = new Date();
+    if (test.startsAt && nowCheck < test.startsAt && req.authUser!.role === 'student') {
+      res.status(403).json({ error: 'This examination has not opened yet.' });
+      return;
+    }
+    if (test.endsAt && nowCheck > test.endsAt && req.authUser!.role === 'student') {
+      res.status(403).json({ error: 'This examination deadline has passed.' });
+      return;
     }
 
     const existingAttempts = await prisma.testAttempt.findMany({
@@ -476,8 +486,19 @@ export function createAssessmentRouter(): Router {
       return;
     }
     const isOwner = result.attempt.userId === req.authUser!.id;
-    const isPrivileged = req.authUser!.role === 'admin' || req.authUser!.role === 'teacher';
-    if (!isOwner && !isPrivileged) {
+    const isAdmin = req.authUser!.role === 'admin';
+    let isAuthorizedTeacher = false;
+    if (req.authUser!.role === 'teacher') {
+      isAuthorizedTeacher =
+        result.attempt.template.createdById === req.authUser!.id ||
+        (Boolean(result.attempt.template.batchId) &&
+          (await canManageBatch(
+            req.authUser!.id,
+            req.authUser!.role,
+            result.attempt.template.batchId
+          )));
+    }
+    if (!isOwner && !isAdmin && !isAuthorizedTeacher) {
       res.status(403).json({ error: 'Forbidden.' });
       return;
     }

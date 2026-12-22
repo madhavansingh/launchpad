@@ -1,683 +1,769 @@
+import { useEffect, useState } from 'react';
 import {
   ArrowRight,
   BookOpen,
-  CheckCircle2,
+  Briefcase,
+  Calculator,
+  CalendarClock,
   ChevronRight,
   Code2,
-  Compass,
-  Flame,
+  Cpu,
+  Database,
   ListChecks,
+  Menu,
   Moon,
   Rocket,
   Sun,
-  TrendingUp,
+  TerminalSquare,
+  X,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext.tsx';
+import { apiFetch } from '../../lib/api.ts';
+import { Badge, Button, IconButton, PageContainer, ProgressBar, SectionHeader, Skeleton } from '../ui/index.ts';
+import type { PublicOverviewPayload } from '../../types/launchpad.ts';
 
-const TESTIMONIALS = [
+const CAPABILITIES = [
   {
-    name: 'Ananya Deshmukh',
-    role: 'SDE-1, Amazon',
-    college: 'NIT Trichy · Class of 2025',
-    avatar: '/src/assets/images/avatar_engineer_ananya_1796432654687.jpg',
-    quote:
-      'Before Launchpad, my prep was scattered across five browser tabs. Following the structured Launchpad DSA track and tracking daily streaks gave me a clear path for campus placements.',
+    title: 'Structured DSA Preparation',
+    description: 'Topic-wise sheets covering core algorithmic patterns with progress tracking, hints, bookmarks, and personal notes.',
+    icon: ListChecks,
+    view: 'sheets' as const,
   },
   {
-    name: 'Rohan Kulkarni',
-    role: 'Software Engineer, Google',
-    college: 'IIIT Hyderabad · Class of 2025',
-    avatar: '/src/assets/images/avatar_engineer_rohan_1796432653536.jpg',
-    quote:
-      'Having Core CS notes, company-tagged problems, and an instant code runner inside one workspace cut my revision time in half during placement week.',
+    title: 'Programming & Problem Solving',
+    description: 'Focused problem statements with C++, Java, Python, and JavaScript starter code plus one-click Programiz compiler handoff.',
+    icon: TerminalSquare,
+    view: 'practice' as const,
   },
   {
-    name: 'Maya Krishnan',
-    role: 'Backend Engineer, Atlassian',
-    college: 'BITS Pilani · Class of 2024',
-    avatar: '/src/assets/images/avatar_engineer_maya_1796432653847.jpg',
-    quote:
-      'The System Design and Backend roadmaps bridged the gap between LeetCode algorithms and real architecture rounds. Every module mapped cleanly to interview expectations.',
+    title: 'Learning Library',
+    description: 'Self-paced courses, technical guides, server-graded practice MCQs, and a searchable reference solution library.',
+    icon: BookOpen,
+    view: 'learn' as const,
+  },
+  {
+    title: 'SQL Practice & Sandbox',
+    description: 'Write and verify real SQL queries directly inside Launchpad using an isolated WebAssembly SQL.js sandbox.',
+    icon: Database,
+    view: 'sql' as const,
+  },
+  {
+    title: 'Aptitude & Reasoning',
+    description: 'Searchable quantitative, logical, and verbal placement questions with verified step-by-step solutions.',
+    icon: Calculator,
+    view: 'learn' as const,
+  },
+  {
+    title: 'Core Computer Science',
+    description: 'Concise study guides for Operating Systems, DBMS, Computer Networks, and OOP tailored for interview rounds.',
+    icon: Cpu,
+    view: 'placement' as const,
+  },
+  {
+    title: 'Personalized Study Planning',
+    description: 'Daily time blocks and recommended practice matched to your experience level, language, and target routine.',
+    icon: CalendarClock,
+    view: 'dashboard' as const,
+  },
+  {
+    title: 'Placement Preparation',
+    description: 'Interview Q&A guides, core CS checklists, and timed campus assessments coordinated with college faculty.',
+    icon: Briefcase,
+    view: 'placement' as const,
   },
 ];
 
-export function LandingPage() {
-  const { navigate, session, theme, toggleTheme, sheets, roadmaps, problems } = useApp();
+const JOURNEY_STEPS = [
+  { step: '01', title: 'Understand concepts', desc: 'Read structured lessons and concise core CS guides inside Launchpad.' },
+  { step: '02', title: 'Follow structured topics', desc: 'Move sequentially through curated roadmaps and topic-wise DSA sheets.' },
+  { step: '03', title: 'Practice problems', desc: 'Work through coding problems, SQL sandbox drills, and aptitude sets.' },
+  { step: '04', title: 'Review explanations', desc: 'Compare approaches using hints, editorials, and reference solutions.' },
+  { step: '05', title: 'Track progress', desc: 'Monitor real completion, streaks, and weekly study days from your dashboard.' },
+  { step: '06', title: 'Prepare for placements', desc: 'Revise interviews, complete assessments, and stay campus-ready.' },
+];
 
-  const popularSheets = sheets.filter((s) => s.category === 'Official').slice(0, 4);
-  const featuredRoadmaps = roadmaps.slice(0, 6);
-  const trendingProblems = problems.slice(0, 6);
+export function LandingPage() {
+  const { navigate, session, theme, toggleTheme } = useApp();
+  const [scrolled, setScrolled] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [overview, setOverview] = useState<PublicOverviewPayload | null>(null);
+  const [loadingOverview, setLoadingOverview] = useState(true);
+
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 12);
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    void apiFetch<PublicOverviewPayload>('/api/public/overview')
+      .then((data) => {
+        if (active) setOverview(data);
+      })
+      .catch(() => {
+        // Leave overview null so landing renders gracefully without invented counts
+      })
+      .finally(() => {
+        if (active) setLoadingOverview(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const scrollToSection = (id: string) => {
+    setMobileNavOpen(false);
+    const el = document.getElementById(id);
+    if (el) el.scrollIntoView({ behavior: 'smooth' });
+  };
+
+  const statItems = overview
+    ? [
+        { label: 'Published Courses', value: overview.publishedSubjects.toLocaleString() },
+        { label: 'Guides & Notes', value: overview.guidesCount.toLocaleString() },
+        { label: 'Aptitude Questions', value: overview.aptitudeCount.toLocaleString() },
+        { label: 'Reference Solutions', value: overview.solutionsCount.toLocaleString() },
+      ]
+    : [];
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#0B0F19] text-[#111827] dark:text-[#F8FAFC]">
-      {/* Top Bar Contract: Brand wordmark | 4-5 single-line nav links | Primary action */}
-      <header className="sticky top-0 z-30 bg-white/95 dark:bg-[#111827]/95 backdrop-blur-sm border-b border-[#E2E8F0] dark:border-[#1E293B]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-8">
+    <div className="min-h-screen bg-[var(--lp-bg)] text-[var(--lp-text)]">
+      {/* Minimal Sticky Navigation */}
+      <header
+        className={`sticky top-0 z-30 h-16 transition-colors duration-[var(--lp-duration-base)] ${
+          scrolled
+            ? 'bg-[var(--lp-bg)]/94 backdrop-blur-md border-b border-[var(--lp-border)]'
+            : 'bg-transparent border-b border-[var(--lp-divider)]/60'
+        }`}
+      >
+        <div className="max-w-7xl mx-auto h-full px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-6">
           <button
             type="button"
             onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
             className="flex items-center gap-2.5 whitespace-nowrap shrink-0"
           >
-            <span className="w-7 h-7 rounded-md bg-[#635BFF] text-white flex items-center justify-center">
-              <Rocket className="w-4 h-4" />
+            <span className="w-7 h-7 rounded-[var(--lp-radius-md)] bg-[var(--lp-accent-subtle)] border border-[var(--lp-accent-border)] text-[var(--lp-accent)] flex items-center justify-center">
+              <Rocket className="w-4 h-4" aria-hidden="true" />
             </span>
-            <span className="font-display text-lg font-bold tracking-tight">Launchpad</span>
+            <span className="font-display text-[15px] font-bold tracking-tight">Launchpad</span>
           </button>
 
-          <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-[#64748B] dark:text-[#94A3B8]">
+          <nav className="hidden md:flex items-center gap-7 text-[13px] font-medium text-[var(--lp-text-secondary)]">
             <button
               type="button"
-              onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-              className="hover:text-[#111827] dark:hover:text-[#F8FAFC] transition-colors whitespace-nowrap shrink-0"
+              onClick={() => scrollToSection('capabilities')}
+              className="hover:text-[var(--lp-text)] transition-colors whitespace-nowrap"
             >
-              Home
+              Features
+            </button>
+            <button
+              type="button"
+              onClick={() => scrollToSection('content')}
+              className="hover:text-[var(--lp-text)] transition-colors whitespace-nowrap"
+            >
+              Learning
             </button>
             <button
               type="button"
               onClick={() => navigate('sheets')}
-              className="hover:text-[#111827] dark:hover:text-[#F8FAFC] transition-colors whitespace-nowrap shrink-0"
-            >
-              DSA Sheets
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate('roadmaps')}
-              className="hover:text-[#111827] dark:hover:text-[#F8FAFC] transition-colors whitespace-nowrap shrink-0"
-            >
-              Roadmaps
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate('practice')}
-              className="hover:text-[#111827] dark:hover:text-[#F8FAFC] transition-colors whitespace-nowrap shrink-0"
+              className="hover:text-[var(--lp-text)] transition-colors whitespace-nowrap"
             >
               Practice
             </button>
             <button
               type="button"
               onClick={() => navigate('placement')}
-              className="hover:text-[#111827] dark:hover:text-[#F8FAFC] transition-colors whitespace-nowrap shrink-0"
+              className="hover:text-[var(--lp-text)] transition-colors whitespace-nowrap"
             >
-              Resources
+              Placement Preparation
             </button>
           </nav>
 
-          <div className="flex items-center gap-3 shrink-0">
-            <button
-              type="button"
+          <div className="flex items-center gap-2 shrink-0">
+            <IconButton
+              label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+              variant="ghost"
+              size="sm"
               onClick={toggleTheme}
-              aria-label="Toggle color theme"
-              className="p-2 rounded-lg text-[#64748B] dark:text-[#94A3B8] hover:text-[#111827] dark:hover:text-[#F8FAFC] transition-colors"
             >
-              {theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
-            </button>
+              {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </IconButton>
+
             {session ? (
-              <button
-                type="button"
-                onClick={() => navigate('dashboard')}
-                className="px-4 py-2 rounded-lg bg-[#635BFF] hover:bg-[#5249F5] text-white text-sm font-medium transition-colors whitespace-nowrap shrink-0"
-              >
+              <Button variant="primary" size="sm" onClick={() => navigate('dashboard')}>
                 Dashboard
-              </button>
+              </Button>
             ) : (
-              <button
-                type="button"
-                onClick={() => navigate('auth', { authMode: 'register' })}
-                className="px-4 py-2 rounded-lg bg-[#635BFF] hover:bg-[#5249F5] text-white text-sm font-medium transition-colors whitespace-nowrap shrink-0"
-              >
-                Get Started
-              </button>
+              <>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="hidden sm:inline-flex"
+                  onClick={() => navigate('auth', { authMode: 'login' })}
+                >
+                  Sign In
+                </Button>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={() => navigate('auth', { authMode: 'register' })}
+                >
+                  Get Started
+                </Button>
+              </>
             )}
+
+            <IconButton
+              label="Toggle navigation menu"
+              variant="ghost"
+              size="sm"
+              onClick={() => setMobileNavOpen((v) => !v)}
+              className="md:hidden"
+            >
+              {mobileNavOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+            </IconButton>
           </div>
         </div>
+
+        {/* Mobile Nav Drawer */}
+        {mobileNavOpen && (
+          <div className="md:hidden border-b border-[var(--lp-border)] bg-[var(--lp-sidebar)] px-4 py-4 space-y-2 lp-animate-fade-in">
+            {[
+              { label: 'Features', onClick: () => scrollToSection('capabilities') },
+              { label: 'Learning', onClick: () => scrollToSection('content') },
+              { label: 'Practice', onClick: () => { setMobileNavOpen(false); navigate('sheets'); } },
+              { label: 'Placement Preparation', onClick: () => { setMobileNavOpen(false); navigate('placement'); } },
+            ].map((item) => (
+              <button
+                key={item.label}
+                type="button"
+                onClick={item.onClick}
+                className="w-full text-left px-3 py-2 rounded-[var(--lp-radius-md)] text-sm font-medium text-[var(--lp-text-secondary)] hover:text-[var(--lp-text)] hover:bg-[var(--lp-surface-2)]"
+              >
+                {item.label}
+              </button>
+            ))}
+            {!session && (
+              <div className="pt-2 border-t border-[var(--lp-divider)] flex gap-2">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="flex-1"
+                  onClick={() => { setMobileNavOpen(false); navigate('auth', { authMode: 'login' }); }}
+                >
+                  Sign In
+                </Button>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  className="flex-1"
+                  onClick={() => { setMobileNavOpen(false); navigate('auth', { authMode: 'register' }); }}
+                >
+                  Get Started
+                </Button>
+              </div>
+            )}
+          </div>
+        )}
       </header>
 
       {/* Hero Section */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 pt-12 pb-16 lg:pt-20 lg:pb-24">
-        <div className="grid lg:grid-cols-12 gap-10 lg:gap-12 items-stretch">
-          <div className="lg:col-span-6 flex flex-col justify-center">
-            <p className="text-sm font-medium text-[#635BFF] mb-3">
-              Your Journey · Your Growth · Your Launchpad
-            </p>
-            <h1 className="font-display text-4xl sm:text-5xl font-bold tracking-tight text-balance leading-[1.12]">
-              Everything You Need to Crack Your Next Tech Interview.
-            </h1>
-            <p className="mt-5 text-base sm:text-lg text-[#64748B] dark:text-[#94A3B8] max-w-xl leading-relaxed">
-              Learn DSA, practice consistently, follow structured roadmaps, and track your progress — all in one place.
-            </p>
-
-            <div className="mt-8 flex flex-wrap items-center gap-3.5">
-              <button
-                type="button"
-                onClick={() => navigate(session ? 'dashboard' : 'auth', { authMode: 'register' })}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#635BFF] hover:bg-[#5249F5] text-white text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
-              >
-                <span>Start Learning</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => navigate('sheets')}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B] hover:border-[#635BFF] text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
-              >
-                <span>Explore DSA Sheets</span>
-              </button>
-              {!session && (
-                <button
-                  type="button"
-                  onClick={() => navigate('auth', { authMode: 'login' })}
-                  className="px-3 py-2 text-sm font-medium text-[#64748B] dark:text-[#94A3B8] hover:text-[#111827] dark:hover:text-[#F8FAFC] whitespace-nowrap shrink-0"
-                >
-                  Sign In
-                </button>
-              )}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-14 pb-16 lg:pt-24 lg:pb-24">
+        <div className="grid lg:grid-cols-12 gap-10 lg:gap-14 items-center">
+          <div className="lg:col-span-6 space-y-6 lp-animate-fade-in">
+            <div className="lp-type-eyebrow text-[var(--lp-accent)]">
+              Your Path to Placement Readiness
             </div>
+            <h1 className="lp-type-display text-balance">
+              Build the skills. Master the problems. Own your next opportunity.
+            </h1>
+            <p className="text-base text-[var(--lp-text-secondary)] max-w-xl leading-relaxed">
+              One focused workspace for DSA, programming, core computer science, SQL and placement
+              preparation — built independently for college students.
+            </p>
 
-            <div className="mt-10 pt-6 border-t border-[#E2E8F0] dark:border-[#1E293B] grid grid-cols-3 gap-6">
-              <div>
-                <div className="font-display text-2xl font-bold tabular-nums">6 Tracks</div>
-                <div className="text-xs text-[#64748B] dark:text-[#94A3B8] mt-0.5">
-                  DSA, Core CS, SQL & Aptitude
-                </div>
-              </div>
-              <div>
-                <div className="font-display text-2xl font-bold tabular-nums">10 Roadmaps</div>
-                <div className="text-xs text-[#64748B] dark:text-[#94A3B8] mt-0.5">
-                  DSA, Languages & Systems
-                </div>
-              </div>
-              <div>
-                <div className="font-display text-2xl font-bold tabular-nums">4 Languages</div>
-                <div className="text-xs text-[#64748B] dark:text-[#94A3B8] mt-0.5">
-                  C++, Java, Python & JS
-                </div>
-              </div>
+            <div className="flex flex-wrap items-center gap-3 pt-1">
+              <Button
+                variant="primary"
+                size="lg"
+                rightIcon={<ArrowRight className="w-4 h-4" />}
+                onClick={() => navigate(session ? 'dashboard' : 'auth', { authMode: 'register' })}
+              >
+                {session ? 'Open Dashboard' : 'Start learning'}
+              </Button>
+              <Button
+                variant="secondary"
+                size="lg"
+                onClick={() => scrollToSection('capabilities')}
+              >
+                Explore the platform
+              </Button>
             </div>
           </div>
 
-          {/* Interactive Product Preview */}
-          <div className="lg:col-span-6 flex items-stretch">
-            <div className="w-full rounded-xl bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B] p-6 flex flex-col justify-between gap-6">
-              <div className="flex items-center justify-between gap-4 border-b border-[#E2E8F0] dark:border-[#1E293B] pb-4">
-                <div>
-                  <div className="text-xs text-[#64748B] dark:text-[#94A3B8]">Student Workspace Preview</div>
-                  <div className="font-display text-base font-semibold mt-0.5">
-                    Launchpad Core DSA Track · Progress Overview
-                  </div>
+          {/* Honest Product Preview (explicitly labeled as preview — zero fabricated stats) */}
+          <div className="lg:col-span-6 lp-animate-scale-in">
+            <div className="rounded-[var(--lp-radius-xl)] border border-[var(--lp-border)] bg-[var(--lp-surface-1)] overflow-hidden">
+              <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--lp-divider)] bg-[var(--lp-surface-2)]">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="w-2 h-2 rounded-full bg-[var(--lp-accent)]" aria-hidden="true" />
+                  <span className="text-xs font-mono text-[var(--lp-text-secondary)] truncate">
+                    launchpad / workspace-preview
+                  </span>
                 </div>
-                <div className="flex items-center gap-1.5 text-xs font-medium text-[#16A34A] tabular-nums">
-                  <Flame className="w-4 h-4" />
-                  <span>14-day streak</span>
-                </div>
+                <Badge tone="neutral">Product Preview</Badge>
               </div>
 
-              <div className="grid grid-cols-3 gap-4">
-                <div className="p-3.5 rounded-lg bg-[#F8FAFC] dark:bg-[#0B0F19]">
-                  <div className="text-xs text-[#64748B] dark:text-[#94A3B8]">Problems Solved</div>
-                  <div className="font-display text-2xl font-bold mt-1 tabular-nums">128</div>
-                  <div className="text-xs text-[#16A34A] mt-0.5 tabular-nums">+12 this week</div>
-                </div>
-                <div className="p-3.5 rounded-lg bg-[#F8FAFC] dark:bg-[#0B0F19]">
-                  <div className="text-xs text-[#64748B] dark:text-[#94A3B8]">Difficulty Split</div>
-                  <div className="font-mono text-xs font-medium mt-2 space-y-1 tabular-nums">
-                    <div className="flex justify-between">
-                      <span className="text-[#16A34A]">Easy</span>
-                      <span>54</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-amber-600 dark:text-amber-400">Medium</span>
-                      <span>58</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-rose-600 dark:text-rose-400">Hard</span>
-                      <span>16</span>
-                    </div>
+              <div className="p-5 space-y-5">
+                {/* Preview block 1: Today's Study Flow */}
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="lp-type-eyebrow">Structured Study Plan</span>
+                    <span className="text-[11px] font-mono text-[var(--lp-text-subtle)]">
+                      Illustrative layout
+                    </span>
                   </div>
-                </div>
-                <div className="p-3.5 rounded-lg bg-[#F8FAFC] dark:bg-[#0B0F19]">
-                  <div className="text-xs text-[#64748B] dark:text-[#94A3B8]">Daily Goal</div>
-                  <div className="font-display text-2xl font-bold mt-1 tabular-nums">100%</div>
-                  <div className="text-xs text-[#64748B] dark:text-[#94A3B8] mt-0.5 tabular-nums">
-                    2 / 2 today
-                  </div>
-                </div>
-              </div>
-
-              <div className="space-y-3">
-                <div className="text-xs font-medium text-[#64748B] dark:text-[#94A3B8]">
-                  Topic Mastery
-                </div>
-                {[
-                  { name: 'Arrays & Sliding Window', pct: 86 },
-                  { name: 'Binary Search & Trees', pct: 72 },
-                  { name: 'Graphs & Dynamic Programming', pct: 48 },
-                ].map((row) => (
-                  <div key={row.name} className="space-y-1">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-medium">{row.name}</span>
-                      <span className="font-mono text-[#64748B] dark:text-[#94A3B8] tabular-nums">
-                        {row.pct}%
-                      </span>
-                    </div>
-                    <div className="h-1.5 rounded-full bg-[#E2E8F0] dark:bg-[#1E293B] overflow-hidden">
+                  <div className="grid sm:grid-cols-3 gap-2.5">
+                    {[
+                      { label: 'Concepts', detail: 'Binary Search & invariants', tag: 'Library' },
+                      { label: 'Practice', detail: 'Topic-wise DSA problems', tag: 'Sheets' },
+                      { label: 'SQL Drill', detail: 'In-browser SQL.js query', tag: 'Sandbox' },
+                    ].map((block) => (
                       <div
-                        className="h-full rounded-full bg-[#635BFF]"
-                        style={{ width: `${row.pct}%` }}
-                      />
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              <div className="flex items-center justify-between gap-4 pt-3 border-t border-[#E2E8F0] dark:border-[#1E293B]">
-                <div className="min-w-0">
-                  <div className="text-xs text-[#64748B] dark:text-[#94A3B8]">Featured Practice</div>
-                  <div className="text-sm font-semibold truncate">
-                    Maximum Subarray (Kadane&apos;s Algorithm)
+                        key={block.label}
+                        className="p-3 rounded-[var(--lp-radius-md)] bg-[var(--lp-surface-2)] border border-[var(--lp-divider)] space-y-1"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-[var(--lp-text)]">{block.label}</span>
+                          <span className="text-[10px] font-mono text-[var(--lp-accent)]">{block.tag}</span>
+                        </div>
+                        <p className="text-[11px] text-[var(--lp-text-subtle)] leading-snug">
+                          {block.detail}
+                        </p>
+                      </div>
+                    ))}
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => navigate('problem', { problemSlug: 'maximum-subarray' })}
-                  className="px-3.5 py-2 rounded-lg bg-[#111827] dark:bg-white text-white dark:text-[#111827] text-xs font-semibold hover:opacity-90 transition-opacity whitespace-nowrap shrink-0"
-                >
-                  Open Studio
-                </button>
+
+                {/* Preview block 2: Workspace Tracks */}
+                <div className="space-y-3 pt-4 border-t border-[var(--lp-divider)]">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-medium text-[var(--lp-text)]">What lives in one account</span>
+                    <span className="text-[var(--lp-text-subtle)]">Independent & persistent</span>
+                  </div>
+                  {[
+                    {
+                      label: 'DSA Sheets & Problem Studio',
+                      meta: overview ? `${overview.sheetsCount} sheets · ${overview.problemsCount} problems` : 'Curated tracks',
+                      pct: 100,
+                    },
+                    {
+                      label: 'Structured Learning Library',
+                      meta: overview ? `${overview.publishedSubjects} courses · ${overview.guidesCount} guides` : 'Courses & guides',
+                      pct: 100,
+                    },
+                    {
+                      label: 'Reference Solutions & Aptitude',
+                      meta: overview ? `${overview.solutionsCount.toLocaleString()} solutions · ${overview.aptitudeCount.toLocaleString()} aptitude` : 'Searchable banks',
+                      pct: 100,
+                    },
+                  ].map((row) => (
+                    <div key={row.label} className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="text-[var(--lp-text-secondary)] truncate">{row.label}</span>
+                        <span className="font-mono text-[11px] text-[var(--lp-text-subtle)] shrink-0 tabular-nums">
+                          {row.meta}
+                        </span>
+                      </div>
+                      <ProgressBar value={row.pct} size="sm" />
+                    </div>
+                  ))}
+                </div>
+
+                {/* Preview block 3: Code snippet */}
+                <div className="rounded-[var(--lp-radius-md)] border border-[var(--lp-divider)] bg-[var(--lp-code-bg)] p-3 font-mono text-[11px] leading-relaxed text-[var(--lp-text-secondary)] overflow-x-auto">
+                  <div>
+                    <span className="text-[var(--lp-accent)]">SELECT</span> topic, <span className="text-[var(--lp-accent)]">COUNT</span>(*) <span className="text-[var(--lp-accent)]">FROM</span> practice_log
+                  </div>
+                  <div>
+                    <span className="text-[var(--lp-accent)]">WHERE</span> status = <span className="text-[var(--lp-success)]">&apos;COMPLETED&apos;</span> <span className="text-[var(--lp-accent)]">GROUP BY</span> topic;
+                  </div>
+                </div>
               </div>
             </div>
           </div>
         </div>
       </section>
 
-      {/* Section 1: Popular DSA Sheets */}
-      <section className="border-t border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#111827] py-16">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
-            <div>
-              <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight">
-                Popular DSA Sheets
-              </h2>
-              <p className="text-sm text-[#64748B] dark:text-[#94A3B8] mt-1.5">
-                Topic-organized problem sets with built-in editorials, notes, and completion tracking.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => navigate('sheets')}
-              className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#635BFF] hover:underline whitespace-nowrap shrink-0"
-            >
-              <span>View all sheets</span>
-              <ChevronRight className="w-4 h-4" />
-            </button>
+      {/* Live Database Counts Band (only shown when real API returns data) */}
+      {(loadingOverview || statItems.length > 0) && (
+        <section className="border-y border-[var(--lp-divider)] bg-[var(--lp-sidebar)]">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+            {loadingOverview ? (
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-6">
+                {[1, 2, 3, 4].map((i) => (
+                  <Skeleton key={i} className="h-12" />
+                ))}
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-6">
+                {statItems.map((item) => (
+                  <div key={item.label} className="space-y-1">
+                    <div className="font-display text-2xl sm:text-3xl font-bold tabular-nums text-[var(--lp-text)]">
+                      {item.value}
+                    </div>
+                    <div className="lp-type-meta">{item.label}</div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
+        </section>
+      )}
 
-          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-5">
-            {popularSheets.map((sheet) => {
-              const count = problems.filter((p) =>
-                p.sheetMappings.some((m) => m.sheetId === sheet.id)
-              ).length;
+      {/* Platform Capabilities */}
+      <section id="capabilities" className="py-16 lg:py-20">
+        <PageContainer className="px-4 sm:px-6 lg:px-8 space-y-10">
+          <SectionHeader
+            title="Everything required to prepare systematically"
+            description="Eight focused modules unified inside one calm, distraction-free workspace."
+          />
+
+          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-px bg-[var(--lp-divider)] border border-[var(--lp-divider)] rounded-[var(--lp-radius-lg)] overflow-hidden">
+            {CAPABILITIES.map((cap) => {
+              const Icon = cap.icon;
               return (
                 <button
-                  key={sheet.id}
+                  key={cap.title}
                   type="button"
-                  onClick={() => navigate('sheets', { sheetId: sheet.id })}
-                  className="text-left p-5 rounded-xl border border-[#E2E8F0] dark:border-[#1E293B] bg-[#F8FAFC] dark:bg-[#0B0F19] hover:border-[#635BFF] transition-colors flex flex-col justify-between gap-4"
+                  onClick={() => navigate(cap.view)}
+                  className="text-left p-5 bg-[var(--lp-surface-1)] hover:bg-[var(--lp-surface-2)] transition-colors flex flex-col justify-between gap-4 group"
                 >
-                  <div>
-                    <div className="text-xs text-[#64748B] dark:text-[#94A3B8] tabular-nums">
-                      {sheet.category} · {count} curated problems
-                    </div>
-                    <h3 className="font-display text-lg font-semibold mt-1.5">{sheet.title}</h3>
-                    <p className="text-sm text-[#64748B] dark:text-[#94A3B8] mt-2 line-clamp-3">
-                      {sheet.description}
+                  <div className="space-y-3">
+                    <Icon className="w-5 h-5 text-[var(--lp-accent)]" aria-hidden="true" />
+                    <h3 className="font-display text-sm font-semibold text-[var(--lp-text)]">
+                      {cap.title}
+                    </h3>
+                    <p className="text-xs text-[var(--lp-text-secondary)] leading-relaxed">
+                      {cap.description}
                     </p>
                   </div>
-                  <div className="flex items-center justify-between text-xs font-medium text-[#635BFF] pt-2 border-t border-[#E2E8F0] dark:border-[#1E293B] tabular-nums">
-                    <span>Est. {sheet.estimatedHours}h</span>
-                    <span>Open Sheet →</span>
-                  </div>
+                  <span className="inline-flex items-center gap-1 text-xs font-medium text-[var(--lp-text-subtle)] group-hover:text-[var(--lp-accent)] transition-colors">
+                    <span>{session ? 'Open' : 'Sign in to open'}</span>
+                    <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+                  </span>
                 </button>
               );
             })}
           </div>
-        </div>
+        </PageContainer>
       </section>
 
-      {/* Section 2: Structured Learning Paths */}
-      <section className="py-16 max-w-7xl mx-auto px-4 sm:px-6">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
-          <div>
-            <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight">
-              Structured Learning Paths
-            </h2>
-            <p className="text-sm text-[#64748B] dark:text-[#94A3B8] mt-1.5">
-              Step-by-step roadmaps covering DSA, core languages, full-stack engineering, ML, and system design.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => navigate('roadmaps')}
-            className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#635BFF] hover:underline whitespace-nowrap shrink-0"
-          >
-            <span>Explore all 10 roadmaps</span>
-            <ChevronRight className="w-4 h-4" />
-          </button>
-        </div>
+      {/* Learning Journey */}
+      <section className="border-y border-[var(--lp-divider)] bg-[var(--lp-sidebar)] py-16 lg:py-20">
+        <PageContainer className="px-4 sm:px-6 lg:px-8 space-y-10">
+          <SectionHeader
+            title="A clear learning loop from concept to offer"
+            description="Move steadily without jumping across disconnected tabs or random links."
+          />
 
-        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
-          {featuredRoadmaps.map((rm) => (
-            <button
-              key={rm.id}
-              type="button"
-              onClick={() => navigate('roadmaps', { roadmapId: rm.id })}
-              className="text-left p-5 rounded-xl bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B] hover:border-[#635BFF] transition-colors flex flex-col justify-between gap-4"
-            >
-              <div>
-                <div className="text-xs text-[#64748B] dark:text-[#94A3B8] tabular-nums">
-                  {rm.category} · {rm.level} · {rm.estimatedWeeks} weeks
-                </div>
-                <h3 className="font-display text-lg font-semibold mt-1.5">{rm.title}</h3>
-                <p className="text-sm text-[#64748B] dark:text-[#94A3B8] mt-2 line-clamp-2">
-                  {rm.description}
-                </p>
-              </div>
-              <div className="flex items-center justify-between text-xs text-[#64748B] dark:text-[#94A3B8] pt-2 border-t border-[#E2E8F0] dark:border-[#1E293B] tabular-nums">
-                <span>{rm.modules.length} learning modules</span>
-                <span className="text-[#635BFF] font-medium">View Path →</span>
-              </div>
-            </button>
-          ))}
-        </div>
-      </section>
-
-      {/* Section 3: Trending Coding Problems */}
-      <section className="border-y border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#111827] py-16">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
-            <div>
-              <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight">
-                Trending Coding Problems
-              </h2>
-              <p className="text-sm text-[#64748B] dark:text-[#94A3B8] mt-1.5">
-                Frequently asked interview challenges ready to solve in C++, Java, Python, or JavaScript.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => navigate('practice')}
-              className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#635BFF] hover:underline whitespace-nowrap shrink-0"
-            >
-              <span>Open Practice Arena</span>
-              <ChevronRight className="w-4 h-4" />
-            </button>
-          </div>
-
-          <div className="overflow-x-auto rounded-xl border border-[#E2E8F0] dark:border-[#1E293B]">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-[#E2E8F0] dark:border-[#1E293B] bg-[#F8FAFC] dark:bg-[#0B0F19] text-xs font-semibold text-[#64748B] dark:text-[#94A3B8]">
-                  <th className="py-3 px-4">Problem</th>
-                  <th className="py-3 px-4">Difficulty</th>
-                  <th className="py-3 px-4 hidden md:table-cell">Topic</th>
-                  <th className="py-3 px-4 hidden lg:table-cell">Top Companies</th>
-                  <th className="py-3 px-4 text-right">Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#E2E8F0] dark:divide-[#1E293B] text-sm">
-                {trendingProblems.map((prob) => (
-                  <tr
-                    key={prob.id}
-                    className="hover:bg-[#F8FAFC] dark:hover:bg-[#1E293B]/40 transition-colors"
-                  >
-                    <td className="py-3.5 px-4 font-medium">{prob.title}</td>
-                    <td className="py-3.5 px-4">
-                      <span
-                        className={`font-medium ${
-                          prob.difficulty === 'Easy'
-                            ? 'text-[#16A34A]'
-                            : prob.difficulty === 'Medium'
-                            ? 'text-amber-600 dark:text-amber-400'
-                            : 'text-rose-600 dark:text-rose-400'
-                        }`}
-                      >
-                        {prob.difficulty}
-                      </span>
-                    </td>
-                    <td className="py-3.5 px-4 text-[#64748B] dark:text-[#94A3B8] hidden md:table-cell">
-                      {prob.topicTags.slice(0, 2).join(' · ')}
-                    </td>
-                    <td className="py-3.5 px-4 text-[#64748B] dark:text-[#94A3B8] hidden lg:table-cell">
-                      {prob.companies.slice(0, 3).join(' · ')}
-                    </td>
-                    <td className="py-3.5 px-4 text-right">
-                      <button
-                        type="button"
-                        onClick={() => navigate('problem', { problemSlug: prob.slug })}
-                        className="px-3 py-1.5 rounded-md bg-[#635BFF]/10 text-[#635BFF] hover:bg-[#635BFF] hover:text-white text-xs font-semibold transition-colors whitespace-nowrap"
-                      >
-                        Solve
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </section>
-
-      {/* Section 4 & 5: Your Progress Visualized + Placement Preparation Resources */}
-      <section className="py-16 max-w-7xl mx-auto px-4 sm:px-6 grid lg:grid-cols-2 gap-10 items-stretch">
-        <div className="p-6 sm:p-8 rounded-xl bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B] flex flex-col justify-between gap-6">
-          <div>
-            <div className="flex items-center gap-2 text-xs font-semibold text-[#635BFF]">
-              <TrendingUp className="w-4 h-4" />
-              <span>Your Progress, Visualized</span>
-            </div>
-            <h2 className="font-display text-2xl font-bold mt-2">
-              Measure consistency, not guesswork.
-            </h2>
-            <p className="text-sm text-[#64748B] dark:text-[#94A3B8] mt-2 leading-relaxed">
-              Every solved problem, code run, and roadmap milestone feeds into your daily streak, activity heatmap, and topic-wise completion breakdown.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-14 gap-1.5 py-2">
-            {Array.from({ length: 56 }, (_, idx) => {
-              const level = (idx * 7 + (idx % 5)) % 4;
-              const cls =
-                level === 0
-                  ? 'bg-[#E2E8F0] dark:bg-[#1E293B]'
-                  : level === 1
-                  ? 'bg-[#635BFF]/30'
-                  : level === 2
-                  ? 'bg-[#635BFF]/65'
-                  : 'bg-[#635BFF]';
-              return <div key={idx} className={`aspect-square rounded-[3px] ${cls}`} />;
-            })}
-          </div>
-
-          <button
-            type="button"
-            onClick={() => navigate(session ? 'dashboard' : 'auth', { authMode: 'register' })}
-            className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#635BFF] hover:underline"
-          >
-            <span>Open Personal Analytics</span>
-            <ArrowRight className="w-4 h-4" />
-          </button>
-        </div>
-
-        <div className="p-6 sm:p-8 rounded-xl bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B] flex flex-col justify-between gap-6">
-          <div>
-            <div className="flex items-center gap-2 text-xs font-semibold text-[#635BFF]">
-              <BookOpen className="w-4 h-4" />
-              <span>Placement Preparation Resources</span>
-            </div>
-            <h2 className="font-display text-2xl font-bold mt-2">
-              Beyond algorithms: Core CS, SQL & interviews.
-            </h2>
-            <p className="text-sm text-[#64748B] dark:text-[#94A3B8] mt-2 leading-relaxed">
-              Structured revision guides for Operating Systems, DBMS, Computer Networks, OOP, SQL, interactive Aptitude quizzes, HR STAR frameworks, and company-specific interview playbooks.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3 text-sm">
-            {[
-              'Operating Systems & DBMS',
-              'Computer Networks & OOP',
-              'SQL & Aptitude Quizzes',
-              'Google, Amazon & Meta Guides',
-            ].map((item) => (
-              <div key={item} className="flex items-center gap-2 text-[#111827] dark:text-[#F8FAFC]">
-                <CheckCircle2 className="w-4 h-4 text-[#16A34A] shrink-0" />
-                <span className="truncate">{item}</span>
-              </div>
-            ))}
-          </div>
-
-          <button
-            type="button"
-            onClick={() => navigate('placement')}
-            className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#635BFF] hover:underline"
-          >
-            <span>Browse Placement Prep</span>
-            <ArrowRight className="w-4 h-4" />
-          </button>
-        </div>
-      </section>
-
-      {/* Section 6: Testimonials */}
-      <section className="border-t border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#111827] py-16">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6">
-          <div className="max-w-2xl mb-10">
-            <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight">
-              Built for students targeting top engineering roles.
-            </h2>
-            <p className="text-sm text-[#64748B] dark:text-[#94A3B8] mt-1.5">
-              Real placement outcomes from consistent, structured preparation.
-            </p>
-          </div>
-
-          <div className="grid md:grid-cols-3 gap-6">
-            {TESTIMONIALS.map((t) => (
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
+            {JOURNEY_STEPS.map((item) => (
               <div
-                key={t.name}
-                className="p-6 rounded-xl bg-[#F8FAFC] dark:bg-[#0B0F19] border border-[#E2E8F0] dark:border-[#1E293B] flex flex-col justify-between gap-5"
+                key={item.step}
+                className="pt-4 border-t border-[var(--lp-border)] space-y-2"
               >
-                <p className="text-sm text-[#111827] dark:text-[#F8FAFC] leading-relaxed">
-                  &ldquo;{t.quote}&rdquo;
+                <span className="font-mono text-xs text-[var(--lp-accent)]">{item.step}</span>
+                <h3 className="font-display text-base font-semibold text-[var(--lp-text)]">
+                  {item.title}
+                </h3>
+                <p className="text-sm text-[var(--lp-text-secondary)] leading-relaxed">
+                  {item.desc}
                 </p>
-                <div className="flex items-center gap-3 pt-4 border-t border-[#E2E8F0] dark:border-[#1E293B]">
-                  <img
-                    src={t.avatar}
-                    alt={t.name}
-                    referrerPolicy="no-referrer"
-                    className="w-10 h-10 rounded-full object-cover shrink-0 border border-[#E2E8F0] dark:border-[#1E293B]"
-                  />
-                  <div className="min-w-0">
-                    <div className="text-sm font-semibold truncate">{t.name}</div>
-                    <div className="text-xs text-[#64748B] dark:text-[#94A3B8] truncate">
-                      {t.role} · {t.college}
-                    </div>
-                  </div>
-                </div>
               </div>
             ))}
           </div>
-        </div>
+        </PageContainer>
       </section>
 
-      {/* Footer */}
-      <footer className="border-t border-[#E2E8F0] dark:border-[#1E293B] py-12 max-w-7xl mx-auto px-4 sm:px-6">
-        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-8">
-          <div>
-            <div className="flex items-center gap-2 font-display text-base font-bold">
-              <span className="w-6 h-6 rounded bg-[#635BFF] text-white flex items-center justify-center">
-                <Rocket className="w-3.5 h-3.5" />
-              </span>
-              <span>Launchpad</span>
-            </div>
-            <p className="text-xs text-[#64748B] dark:text-[#94A3B8] mt-3 leading-relaxed">
-              Your Journey. Your Growth. Your Launchpad.
-            </p>
-          </div>
+      {/* Real Content Discovery */}
+      <section id="content" className="py-16 lg:py-20">
+        <PageContainer className="px-4 sm:px-6 lg:px-8 space-y-12">
+          <div className="space-y-6">
+            <SectionHeader
+              title="Explore published curriculum"
+              description="Real Launchpad courses, guides, reference solutions, and practice questions hosted inside the platform."
+              actions={
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  rightIcon={<ChevronRight className="w-3.5 h-3.5" />}
+                  onClick={() => navigate('learn')}
+                >
+                  Open Library
+                </Button>
+              }
+            />
 
-          <div>
-            <div className="text-xs font-semibold mb-3">DSA & Practice</div>
-            <ul className="space-y-2 text-xs text-[#64748B] dark:text-[#94A3B8]">
-              <li>
-                <button type="button" onClick={() => navigate('sheets', { sheetId: 'sheet-launchpad-core' })} className="hover:text-[#111827] dark:hover:text-[#F8FAFC]">
-                  Core DSA Track
-                </button>
-              </li>
-              <li>
-                <button type="button" onClick={() => navigate('sheets', { sheetId: 'sheet-launchpad-interview' })} className="hover:text-[#111827] dark:hover:text-[#F8FAFC]">
-                  Interview Essentials
-                </button>
-              </li>
-              <li>
-                <button type="button" onClick={() => navigate('learn')} className="hover:text-[#111827] dark:hover:text-[#F8FAFC]">
+            {loadingOverview ? (
+              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {[1, 2, 3, 4, 5, 6].map((i) => (
+                  <Skeleton key={i} className="h-28" />
+                ))}
+              </div>
+            ) : overview && overview.subjects.length > 0 ? (
+              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {overview.subjects.slice(0, 6).map((subj) => (
+                  <button
+                    key={subj.id}
+                    type="button"
+                    onClick={() => navigate('learn', { courseId: subj.id })}
+                    className="text-left p-5 rounded-[var(--lp-radius-lg)] border border-[var(--lp-border)] bg-[var(--lp-surface-1)] hover:border-[var(--lp-border-strong)] hover:bg-[var(--lp-surface-2)] transition-colors flex flex-col justify-between gap-4"
+                  >
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <Badge tone="neutral">{subj.category}</Badge>
+                        <span className="text-[11px] font-mono text-[var(--lp-text-subtle)] tabular-nums">
+                          {subj.level}
+                        </span>
+                      </div>
+                      <h3 className="font-display text-sm font-semibold text-[var(--lp-text)]">
+                        {subj.title}
+                      </h3>
+                    </div>
+                    <div className="flex items-center justify-between text-xs text-[var(--lp-text-subtle)] pt-3 border-t border-[var(--lp-divider)] tabular-nums">
+                      <span>{subj.lessonCount} core lessons</span>
+                      <span>Est. {subj.estimatedHours}h</span>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <div className="p-6 rounded-[var(--lp-radius-lg)] border border-[var(--lp-border)] bg-[var(--lp-surface-1)] text-sm text-[var(--lp-text-secondary)]">
+                Browse DSA, C++, Java, Python, SQL, Core CS, Aptitude, and Placement Prep inside the{' '}
+                <button
+                  type="button"
+                  onClick={() => navigate('learn')}
+                  className="text-[var(--lp-accent)] font-medium hover:underline"
+                >
                   Learning Library
                 </button>
-              </li>
-            </ul>
+                .
+              </div>
+            )}
           </div>
 
-          <div>
-            <div className="text-xs font-semibold mb-3">Career Tracks</div>
-            <ul className="space-y-2 text-xs text-[#64748B] dark:text-[#94A3B8]">
-              <li>
-                <button type="button" onClick={() => navigate('roadmaps')} className="hover:text-[#111827] dark:hover:text-[#F8FAFC]">
-                  Learning Roadmaps
-                </button>
-              </li>
-              <li>
-                <button type="button" onClick={() => navigate('placement')} className="hover:text-[#111827] dark:hover:text-[#F8FAFC]">
-                  Core CS & Placement Prep
-                </button>
-              </li>
-              <li>
-                <button type="button" onClick={() => navigate('dashboard')} className="hover:text-[#111827] dark:hover:text-[#F8FAFC]">
-                  Student Dashboard
-                </button>
-              </li>
-            </ul>
-          </div>
+          {overview && overview.sampleProblems.length > 0 && (
+            <div className="space-y-5">
+              <SectionHeader
+                title="Practice problems ready to open"
+                description="Full statements, hints, editorials, notes, and starter templates in four languages."
+                actions={
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    rightIcon={<ChevronRight className="w-3.5 h-3.5" />}
+                    onClick={() => navigate('practice')}
+                  >
+                    View all
+                  </Button>
+                }
+              />
+              <div className="overflow-x-auto rounded-[var(--lp-radius-lg)] border border-[var(--lp-border)] bg-[var(--lp-surface-1)]">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-[var(--lp-divider)] bg-[var(--lp-surface-2)]">
+                      <th className="py-2.5 px-4 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--lp-text-subtle)]">
+                        Problem
+                      </th>
+                      <th className="py-2.5 px-4 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--lp-text-subtle)]">
+                        Difficulty
+                      </th>
+                      <th className="py-2.5 px-4 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--lp-text-subtle)] hidden sm:table-cell">
+                        Topics
+                      </th>
+                      <th className="py-2.5 px-4 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--lp-text-subtle)] text-right">
+                        Studio
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--lp-divider)]">
+                    {overview.sampleProblems.map((prob) => (
+                      <tr
+                        key={prob.slug}
+                        className="hover:bg-[var(--lp-surface-2)] transition-colors"
+                      >
+                        <td className="py-3 px-4 text-sm font-medium text-[var(--lp-text)]">
+                          {prob.title}
+                        </td>
+                        <td className="py-3 px-4">
+                          <Badge
+                            tone={
+                              prob.difficulty === 'Easy'
+                                ? 'success'
+                                : prob.difficulty === 'Medium'
+                                ? 'warning'
+                                : 'danger'
+                            }
+                          >
+                            {prob.difficulty}
+                          </Badge>
+                        </td>
+                        <td className="py-3 px-4 text-xs text-[var(--lp-text-secondary)] hidden sm:table-cell">
+                          {prob.topicTags.slice(0, 2).join(' · ')}
+                        </td>
+                        <td className="py-3 px-4 text-right">
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => navigate('problem', { problemSlug: prob.slug })}
+                          >
+                            {session ? 'Open' : 'Sign in'}
+                          </Button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </PageContainer>
+      </section>
 
-          <div>
-            <div className="text-xs font-semibold mb-3">Account & Tools</div>
-            <ul className="space-y-2 text-xs text-[#64748B] dark:text-[#94A3B8]">
-              <li>
-                <button type="button" onClick={() => navigate('auth', { authMode: 'login' })} className="hover:text-[#111827] dark:hover:text-[#F8FAFC]">
-                  Sign In / Register
-                </button>
-              </li>
-              <li>
-                <button type="button" onClick={() => navigate('admin')} className="hover:text-[#111827] dark:hover:text-[#F8FAFC]">
-                  Admin Console
-                </button>
-              </li>
-              <li>
-                <button type="button" onClick={toggleTheme} className="hover:text-[#111827] dark:hover:text-[#F8FAFC]">
-                  Switch to {theme === 'light' ? 'Dark' : 'Light'} Mode
-                </button>
-              </li>
-            </ul>
+      {/* Final Call to Action */}
+      <section className="border-t border-[var(--lp-divider)] bg-[var(--lp-sidebar)] py-16 lg:py-20">
+        <div className="max-w-3xl mx-auto px-4 sm:px-6 text-center space-y-5">
+          <div className="lp-type-eyebrow text-[var(--lp-accent)]">Independent Learning Platform</div>
+          <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-balance">
+            Ready to build a calmer, more structured placement routine?
+          </h2>
+          <p className="text-sm sm:text-base text-[var(--lp-text-secondary)] max-w-xl mx-auto">
+            Create your free student account in seconds, personalize your focus plan, and track every
+            lesson and problem in one place.
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+            <Button
+              variant="primary"
+              size="lg"
+              rightIcon={<ArrowRight className="w-4 h-4" />}
+              onClick={() => navigate(session ? 'dashboard' : 'auth', { authMode: 'register' })}
+            >
+              {session ? 'Go to Dashboard' : 'Create Student Account'}
+            </Button>
+            {!session && (
+              <Button
+                variant="secondary"
+                size="lg"
+                onClick={() => navigate('auth', { authMode: 'login' })}
+              >
+                Sign In
+              </Button>
+            )}
           </div>
         </div>
+      </section>
 
-        <div className="mt-10 pt-6 border-t border-[#E2E8F0] dark:border-[#1E293B] flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[#64748B] dark:text-[#94A3B8]">
-          <span>© {new Date().getFullYear()} Launchpad. All rights reserved.</span>
-          <div className="flex items-center gap-4">
-            <span className="inline-flex items-center gap-1">
-              <ListChecks className="w-3.5 h-3.5" /> Curated Sheets
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <Compass className="w-3.5 h-3.5" /> 10 Roadmaps
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <Code2 className="w-3.5 h-3.5" /> Judge0 Sandbox
-            </span>
+      {/* Honest Minimal Footer (Zero Dead Links) */}
+      <footer className="border-t border-[var(--lp-divider)] bg-[var(--lp-bg)]">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
+          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-8">
+            <div className="space-y-3">
+              <div className="flex items-center gap-2 font-display text-sm font-bold text-[var(--lp-text)]">
+                <span className="w-6 h-6 rounded-[var(--lp-radius-sm)] bg-[var(--lp-accent-subtle)] border border-[var(--lp-accent-border)] text-[var(--lp-accent)] flex items-center justify-center">
+                  <Rocket className="w-3.5 h-3.5" aria-hidden="true" />
+                </span>
+                <span>Launchpad</span>
+              </div>
+              <p className="text-xs text-[var(--lp-text-subtle)] leading-relaxed max-w-xs">
+                Independent campus placement training and computer science learning workspace.
+              </p>
+            </div>
+
+            <div className="space-y-2.5">
+              <div className="lp-type-eyebrow">Product</div>
+              <ul className="space-y-2 text-xs text-[var(--lp-text-secondary)]">
+                <li>
+                  <button type="button" onClick={() => navigate('sheets')} className="hover:text-[var(--lp-text)] transition-colors">
+                    DSA Sheets
+                  </button>
+                </li>
+                <li>
+                  <button type="button" onClick={() => navigate('practice')} className="hover:text-[var(--lp-text)] transition-colors">
+                    Practice Arena
+                  </button>
+                </li>
+                <li>
+                  <button type="button" onClick={() => navigate('sql')} className="hover:text-[var(--lp-text)] transition-colors">
+                    SQL Sandbox
+                  </button>
+                </li>
+              </ul>
+            </div>
+
+            <div className="space-y-2.5">
+              <div className="lp-type-eyebrow">Learning</div>
+              <ul className="space-y-2 text-xs text-[var(--lp-text-secondary)]">
+                <li>
+                  <button type="button" onClick={() => navigate('learn')} className="hover:text-[var(--lp-text)] transition-colors">
+                    Learning Library
+                  </button>
+                </li>
+                <li>
+                  <button type="button" onClick={() => navigate('roadmaps')} className="hover:text-[var(--lp-text)] transition-colors">
+                    Roadmaps
+                  </button>
+                </li>
+                <li>
+                  <button type="button" onClick={() => navigate('placement')} className="hover:text-[var(--lp-text)] transition-colors">
+                    Placement Prep
+                  </button>
+                </li>
+              </ul>
+            </div>
+
+            <div className="space-y-2.5">
+              <div className="lp-type-eyebrow">Account</div>
+              <ul className="space-y-2 text-xs text-[var(--lp-text-secondary)]">
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => navigate(session ? 'dashboard' : 'auth', { authMode: 'login' })}
+                    className="hover:text-[var(--lp-text)] transition-colors"
+                  >
+                    {session ? 'Student Dashboard' : 'Sign In'}
+                  </button>
+                </li>
+                <li>
+                  <button type="button" onClick={toggleTheme} className="hover:text-[var(--lp-text)] transition-colors">
+                    Switch to {theme === 'dark' ? 'Light' : 'Dark'} Mode
+                  </button>
+                </li>
+                <li>
+                  <a
+                    href="https://github.com/madhavansingh/launchpad"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="hover:text-[var(--lp-text)] transition-colors"
+                  >
+                    GitHub Repository
+                  </a>
+                </li>
+              </ul>
+            </div>
+          </div>
+
+          <div className="mt-10 pt-6 border-t border-[var(--lp-divider)] flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[var(--lp-text-subtle)]">
+            <span>© {new Date().getFullYear()} Launchpad. Independent Educational Platform.</span>
+            <div className="flex items-center gap-4">
+              <span className="inline-flex items-center gap-1.5">
+                <Code2 className="w-3.5 h-3.5" aria-hidden="true" /> Programiz Compiler Handoff
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <Database className="w-3.5 h-3.5" aria-hidden="true" /> SQL.js Sandbox
+              </span>
+            </div>
           </div>
         </div>
       </footer>

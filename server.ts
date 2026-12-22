@@ -7,6 +7,8 @@ import { createAcademicRouter } from './server/academicRoutes.ts';
 import { createAssessmentRouter } from './server/assessmentRoutes.ts';
 import { createExecutionAndSqlRouter } from './server/executionRoutes.ts';
 import { createGoogleAuthRouter } from './server/googleAuthRoutes.ts';
+import { createBlogRouter } from './server/blogRoutes.ts';
+import { createAdminCrudRouter } from './server/adminRoutes.ts';
 
 function resolveAllowedOrigins(): string[] {
   const raw = (process.env.CORS_ORIGIN || process.env.APP_URL || '').trim();
@@ -43,16 +45,32 @@ async function startServer() {
   });
 
   app.use('/api/auth', createGoogleAuthRouter());
+  app.use('/api', createAdminCrudRouter());
+  app.use('/api', createBlogRouter());
   app.use('/api', createApiRouter());
   app.use('/api/academic', createAcademicRouter());
   app.use('/api/assessments', createAssessmentRouter());
   app.use('/api', createExecutionAndSqlRouter());
 
-  // Prevent unhandled errors from bringing down the server process
+  // Prevent unhandled errors from bringing down the server process; map DB saturation cleanly to 503
   app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
-    console.error('Express error:', err instanceof Error ? err.message : err);
+    const message = err instanceof Error ? err.message : String(err);
+    const code = (err as { code?: string })?.code;
+    const isDbTransient =
+      code === 'P1001' ||
+      code === 'P1002' ||
+      code === 'P2024' ||
+      code === 'P2028' ||
+      /EMAXCONNSESSION|max clients reached|connection pool|timed out/i.test(message);
+    console.error('Express error:', isDbTransient ? 'Database temporarily unavailable' : message);
     if (!res.headersSent) {
-      res.status(500).json({ error: 'Internal server error.' });
+      res
+        .status(isDbTransient ? 503 : 500)
+        .json({
+          error: isDbTransient
+            ? 'Database temporarily busy. Please retry in a moment.'
+            : 'Internal server error.',
+        });
     }
   });
 

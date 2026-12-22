@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, ArrowRight, CheckCircle2, Sparkles, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, CheckCircle2, X } from 'lucide-react';
 import { type AppView, useApp } from '../../context/AppContext.tsx';
+import { Button, IconButton } from '../ui/index.ts';
 
 interface TourStep {
   target: AppView;
@@ -13,77 +14,82 @@ const STUDENT_TOUR_STEPS: TourStep[] = [
   {
     target: 'dashboard',
     title: 'Dashboard',
-    description: 'Your personal learning command center to monitor consistency every day.',
+    description:
+      'Your daily focus view combining study targets, pinned subjects, real progress, and recent activity.',
     bullets: [
-      'Problems solved & completion percentage',
-      'Streak tracking & activity heatmap',
-      'Weekly activity, topic completion & daily challenge',
+      'Continue Learning from your last active lesson',
+      'Adaptive daily plan based on onboarding preferences',
+      'Honest streak and weekly activity tracking',
     ],
+  },
+  {
+    target: 'placement',
+    title: 'PrepHub & Placement Prep',
+    description:
+      'Structured interview preparation covering Core CS subjects, SQL/Aptitude quizzes, and revision guides.',
   },
   {
     target: 'learn',
     title: 'Learning Library',
     description:
-      'Study core concepts, read structured guides, and follow lessons across DSA, Core CS, languages, and SQL.',
+      'Find published courses, lessons, 254 open-licensed guides, server-graded MCQs, aptitude drills, and reference solutions.',
   },
   {
     target: 'sheets',
     title: 'DSA Sheets',
     description:
-      'Work through curated topic-wise DSA question lists, track completion, and bookmark problems to revisit.',
-  },
-  {
-    target: 'roadmaps',
-    title: 'Roadmaps',
-    description:
-      'Follow structured step-by-step learning paths instead of jumping between topics randomly.',
+      'Topic-wise coding problem sets with single-click expansion, completion tracking, bookmarks, and quick notes.',
   },
   {
     target: 'practice',
     title: 'Practice',
     description:
-      'Solve coding problems inside Launchpad and build real problem-solving speed and confidence.',
+      'Filter problems by topic, difficulty, or company. External compiler runs via Programiz are not automatically verified by Launchpad.',
   },
   {
     target: 'sql',
     title: 'SQL Sandbox',
     description:
-      'Practice SQL queries directly against interactive exercises inside the safe in-browser sandbox.',
+      'Write and test SQL queries safely against interactive exercises using the internal SQL.js WebAssembly sandbox.',
   },
   {
-    target: 'placement',
-    title: 'Placement Prep',
+    target: 'roadmaps',
+    title: 'Roadmaps & Planning',
     description:
-      'Prepare for campus interviews with aptitude practice, core CS review, and interview prep modules.',
+      'Follow sequential step-by-step learning paths with module completion tracking to stay organized alongside your daily target.',
   },
   {
     target: 'academics',
-    title: 'My Academics & My Assessments',
+    title: 'Academics & Assessments',
     description:
-      'Access classroom learning, assignments, announcements, scheduled tests, and results when enrolled in a batch.',
+      'View enrolled batches, assignments, attendance, announcements, and timed campus assessments under My Assessments.',
   },
 ];
 
 const STAFF_TOUR_STEPS: TourStep[] = [
   {
     target: 'dashboard',
-    title: 'Workspace Overview',
-    description: 'Navigate Launchpad modules, curriculum, and analytics from this sidebar.',
+    title: 'Overview',
+    description:
+      'Quickly monitor workspace stats, review queues, and navigate to faculty or admin tools from this sidebar.',
   },
   {
     target: 'teacher',
     title: 'Teacher Portal',
-    description: 'Manage assigned batches, assignments, attendance, announcements, and student assessments.',
+    description:
+      'Manage assigned batches, rosters, assignments, attendance, announcements, classroom sessions, and CBT assessments.',
   },
   {
     target: 'learn',
     title: 'Learning Library',
-    description: 'Browse Launchpad educational content, guides, and structured subject tracks.',
+    description:
+      'Browse published Launchpad courses, guides, aptitude questions, and the reference solution library.',
   },
   {
     target: 'profile',
     title: 'Profile & Settings',
-    description: 'Manage your account details, security settings, and restart this product tour anytime.',
+    description:
+      'Manage your account details, security settings, and restart this guided tour anytime.',
   },
 ];
 
@@ -112,28 +118,50 @@ export function ProductTour() {
         setHighlightRect(null);
       }
     };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') void completeProductTour();
+    };
     updateRect();
     window.addEventListener('resize', updateRect);
     window.addEventListener('scroll', updateRect, true);
+    document.addEventListener('keydown', onKeyDown);
     return () => {
       window.removeEventListener('resize', updateRect);
       window.removeEventListener('scroll', updateRect, true);
+      document.removeEventListener('keydown', onKeyDown);
     };
-  }, [tourOpen, current.target]);
+  }, [tourOpen, current.target, completeProductTour]);
 
   if (!tourOpen || !session) return null;
 
   const isLast = idx === steps.length - 1;
+  const isDesktop = typeof window !== 'undefined' && window.innerWidth >= 1024;
+  const desktopStyle =
+    highlightRect && isDesktop
+      ? {
+          top: Math.min(Math.max(16, highlightRect.top - 12), window.innerHeight - 280),
+          left: Math.min(highlightRect.right + 16, window.innerWidth - 400),
+        }
+      : undefined;
 
   return (
-    <div className="fixed inset-0 z-50 pointer-events-none" role="dialog" aria-modal="true" aria-label="Product tour">
-      {/* Soft backdrop */}
-      <div className="fixed inset-0 bg-slate-950/35 pointer-events-auto" onClick={() => void completeProductTour()} />
+    <div
+      className="fixed inset-0 z-50 pointer-events-none"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Product tour"
+    >
+      {/* Dimmed backdrop — click dismisses tour without blocking app */}
+      <div
+        className="fixed inset-0 bg-[var(--lp-overlay)] pointer-events-auto"
+        onClick={() => void completeProductTour()}
+      />
 
-      {/* Highlight ring around actual sidebar item on desktop */}
+      {/* Active sidebar spotlight */}
       {highlightRect && (
         <div
-          className="fixed z-50 rounded-lg ring-2 ring-[#635BFF] ring-offset-2 ring-offset-white dark:ring-offset-[#111827] bg-[#635BFF]/10 pointer-events-none transition-all duration-200"
+          aria-hidden="true"
+          className="fixed z-50 rounded-[var(--lp-radius-md)] ring-2 ring-[var(--lp-accent)] bg-[var(--lp-accent-subtle)] pointer-events-none transition-all duration-[var(--lp-duration-base)]"
           style={{
             top: highlightRect.top - 2,
             left: highlightRect.left - 2,
@@ -145,108 +173,98 @@ export function ProductTour() {
 
       {/* Floating Tour Card */}
       <div
-        className={`fixed z-50 pointer-events-auto w-[calc(100%-2rem)] max-w-sm rounded-2xl bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B] shadow-2xl p-5 space-y-4 transition-all duration-200 ${
-          highlightRect
-            ? 'left-4 sm:left-[280px] bottom-6 lg:bottom-auto'
-            : 'left-1/2 -translate-x-1/2 bottom-6 sm:bottom-10'
+        className={`fixed z-50 pointer-events-auto w-[calc(100%-2rem)] max-w-sm rounded-[var(--lp-radius-xl)] bg-[var(--lp-surface-1)] border border-[var(--lp-border-strong)] [box-shadow:var(--lp-shadow-overlay)] p-5 space-y-4 lp-animate-scale-in ${
+          desktopStyle ? '' : 'left-1/2 -translate-x-1/2 bottom-6'
         }`}
-        style={
-          highlightRect && typeof window !== 'undefined' && window.innerWidth >= 1024
-            ? { top: Math.min(Math.max(16, highlightRect.top - 12), window.innerHeight - 280) }
-            : undefined
-        }
+        style={desktopStyle}
       >
         <div className="flex items-start justify-between gap-3">
           <div className="space-y-1">
-            <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#635BFF]">
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>
-                Step {idx + 1} of {steps.length}
-              </span>
+            <div className="lp-type-eyebrow text-[var(--lp-accent)] tabular-nums">
+              Step {idx + 1} of {steps.length}
             </div>
-            <h3 className="font-display text-lg font-bold text-[#111827] dark:text-[#F8FAFC]">
+            <h3 className="font-display text-base font-bold text-[var(--lp-text)]">
               {current.title}
             </h3>
           </div>
-          <button
-            type="button"
+          <IconButton
+            label="Skip product tour"
+            size="sm"
             onClick={() => void completeProductTour()}
-            aria-label="Skip product tour"
-            className="p-1.5 rounded-lg text-[#64748B] hover:text-[#111827] dark:hover:text-[#F8FAFC]"
           >
             <X className="w-4 h-4" />
-          </button>
+          </IconButton>
         </div>
 
-        <p className="text-xs sm:text-sm text-[#475569] dark:text-[#CBD5E1] leading-relaxed">
+        <p className="text-xs sm:text-[13px] text-[var(--lp-text-secondary)] leading-relaxed">
           {current.description}
         </p>
 
         {current.bullets && (
-          <ul className="space-y-1.5 text-xs text-[#64748B] dark:text-[#94A3B8]">
+          <ul className="space-y-1.5 text-xs text-[var(--lp-text-secondary)]">
             {current.bullets.map((b) => (
               <li key={b} className="flex items-start gap-2">
-                <CheckCircle2 className="w-3.5 h-3.5 text-[#635BFF] mt-0.5 shrink-0" />
+                <CheckCircle2
+                  className="w-3.5 h-3.5 text-[var(--lp-accent)] mt-0.5 shrink-0"
+                  aria-hidden="true"
+                />
                 <span>{b}</span>
               </li>
             ))}
           </ul>
         )}
 
-        {/* Step dots */}
-        <div className="flex items-center gap-1.5 pt-1">
+        {/* Step Indicator Bars */}
+        <div className="flex items-center gap-1 pt-1" aria-hidden="true">
           {steps.map((s, i) => (
             <span
               key={s.target}
-              className={`h-1.5 rounded-full transition-all ${
-                i === idx ? 'w-5 bg-[#635BFF]' : 'w-1.5 bg-[#E2E8F0] dark:bg-[#334155]'
+              className={`h-1 rounded-full transition-all duration-[var(--lp-duration-fast)] ${
+                i === idx ? 'w-5 bg-[var(--lp-accent)]' : 'w-2 bg-[var(--lp-surface-3)]'
               }`}
             />
           ))}
         </div>
 
-        <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#E2E8F0] dark:border-[#1E293B]">
+        <div className="flex items-center justify-between gap-2 pt-3 border-t border-[var(--lp-divider)]">
           <button
             type="button"
             onClick={() => void completeProductTour()}
-            className="text-xs font-medium text-[#64748B] dark:text-[#94A3B8] hover:text-[#111827] dark:hover:text-[#F8FAFC]"
+            className="text-xs font-medium text-[var(--lp-text-subtle)] hover:text-[var(--lp-text)] transition-colors"
           >
             Skip Tour
           </button>
           <div className="flex items-center gap-2">
-            <button
-              type="button"
+            <Button
+              variant="secondary"
+              size="sm"
               disabled={idx === 0}
-              onClick={() => {
-                const next = Math.max(0, idx - 1);
-                setIdx(next);
-              }}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-[#E2E8F0] dark:border-[#1E293B] text-xs font-semibold disabled:opacity-40"
+              leftIcon={<ArrowLeft className="w-3 h-3" />}
+              onClick={() => setIdx((i) => Math.max(0, i - 1))}
             >
-              <ArrowLeft className="w-3 h-3" />
-              <span>Back</span>
-            </button>
+              Back
+            </Button>
             {isLast ? (
-              <button
-                type="button"
+              <Button
+                variant="primary"
+                size="sm"
+                rightIcon={<CheckCircle2 className="w-3.5 h-3.5" />}
                 onClick={() => {
                   void completeProductTour();
                   navigate('dashboard');
                 }}
-                className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-lg bg-[#635BFF] hover:bg-[#5249F5] text-white text-xs font-semibold"
               >
-                <span>Finish</span>
-                <CheckCircle2 className="w-3.5 h-3.5" />
-              </button>
+                Finish
+              </Button>
             ) : (
-              <button
-                type="button"
+              <Button
+                variant="primary"
+                size="sm"
+                rightIcon={<ArrowRight className="w-3 h-3" />}
                 onClick={() => setIdx((i) => Math.min(steps.length - 1, i + 1))}
-                className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-lg bg-[#635BFF] hover:bg-[#5249F5] text-white text-xs font-semibold"
               >
-                <span>Next</span>
-                <ArrowRight className="w-3 h-3" />
-              </button>
+                Next
+              </Button>
             )}
           </div>
         </div>

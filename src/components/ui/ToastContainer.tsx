@@ -14,17 +14,18 @@ export function ToastContainer() {
       {toasts.map((toast) => (
         <div
           key={toast.id}
-          className="pointer-events-auto flex items-center justify-between gap-3 px-4 py-3 rounded-lg bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B] shadow-lg text-sm text-[#111827] dark:text-[#F8FAFC]"
+          role={toast.tone === 'error' ? 'alert' : 'status'}
+          className="pointer-events-auto flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-[var(--lp-radius-lg)] bg-[var(--lp-surface-3)] border border-[var(--lp-border-strong)] [box-shadow:var(--lp-shadow-overlay)] text-xs font-medium text-[var(--lp-text)] lp-animate-fade-in"
         >
           <div className="flex items-center gap-2.5 min-w-0">
             {toast.tone === 'success' && (
-              <CheckCircle2 className="w-4 h-4 text-[#16A34A] shrink-0" />
+              <CheckCircle2 className="w-4 h-4 text-[var(--lp-success)] shrink-0" aria-hidden="true" />
             )}
             {toast.tone === 'error' && (
-              <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
+              <AlertCircle className="w-4 h-4 text-[var(--lp-danger)] shrink-0" aria-hidden="true" />
             )}
             {toast.tone === 'info' && (
-              <Info className="w-4 h-4 text-[#635BFF] shrink-0" />
+              <Info className="w-4 h-4 text-[var(--lp-accent)] shrink-0" aria-hidden="true" />
             )}
             <span className="truncate">{toast.message}</span>
           </div>
@@ -32,9 +33,9 @@ export function ToastContainer() {
             type="button"
             onClick={() => dismissToast(toast.id)}
             aria-label="Dismiss notification"
-            className="text-[#64748B] hover:text-[#111827] dark:hover:text-[#F8FAFC] p-1 shrink-0"
+            className="text-[var(--lp-text-muted)] hover:text-[var(--lp-text)] p-1 rounded-[var(--lp-radius-sm)] transition-colors shrink-0"
           >
-            <X className="w-4 h-4" />
+            <X className="w-3.5 h-3.5" />
           </button>
         </div>
       ))}

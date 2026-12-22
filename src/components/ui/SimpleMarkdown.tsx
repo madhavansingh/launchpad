@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Check, Copy } from 'lucide-react';
+import React from 'react';
+import { CodeBlock } from './Code.tsx';
 
 function renderInline(text: string): React.ReactNode[] {
   const tokens = text.split(/(`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*|_[^_\n]+_)/g);
@@ -8,7 +8,7 @@ function renderInline(text: string): React.ReactNode[] {
       return (
         <code
           key={i}
-          className="px-1.5 py-0.5 rounded bg-[#F1F5F9] dark:bg-[#1E293B] font-mono text-[11px] text-[#635BFF] dark:text-[#A5B4FC]"
+          className="px-1.5 py-0.5 rounded-[var(--lp-radius-sm)] bg-[var(--lp-surface-2)] border border-[var(--lp-divider)] font-mono text-[11px] text-[var(--lp-accent)]"
         >
           {tok.slice(1, -1)}
         </code>
@@ -16,7 +16,7 @@ function renderInline(text: string): React.ReactNode[] {
     }
     if (tok.startsWith('**') && tok.endsWith('**') && tok.length >= 4) {
       return (
-        <strong key={i} className="font-semibold text-[#111827] dark:text-[#F8FAFC]">
+        <strong key={i} className="font-semibold text-[var(--lp-text)]">
           {tok.slice(2, -2)}
         </strong>
       );
@@ -29,32 +29,6 @@ function renderInline(text: string): React.ReactNode[] {
     }
     return tok;
   });
-}
-
-function CodeBlock({ code, lang }: { code: string; lang: string }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <div className="my-3 rounded-lg overflow-hidden border border-[#1E293B] bg-[#0F172A]">
-      <div className="flex items-center justify-between px-3 py-1.5 bg-[#1E293B]/60 text-[10px] text-[#94A3B8] font-mono">
-        <span>{lang || 'code'}</span>
-        <button
-          type="button"
-          onClick={() => {
-            void navigator.clipboard?.writeText(code);
-            setCopied(true);
-            setTimeout(() => setCopied(false), 1500);
-          }}
-          className="inline-flex items-center gap-1 hover:text-white"
-        >
-          {copied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-          <span>{copied ? 'Copied' : 'Copy'}</span>
-        </button>
-      </div>
-      <pre className="p-3.5 text-xs font-mono text-[#E2E8F0] overflow-x-auto leading-relaxed">
-        <code>{code}</code>
-      </pre>
-    </div>
-  );
 }
 
 export function SimpleMarkdown({ content }: { content: string }) {
@@ -75,7 +49,7 @@ export function SimpleMarkdown({ content }: { content: string }) {
         i++;
       }
       i++; // skip closing ```
-      blocks.push(<CodeBlock key={`code-${i}`} code={codeLines.join('\n')} lang={lang} />);
+      blocks.push(<CodeBlock key={`code-${i}`} className="my-3" code={codeLines.join('\n')} language={lang} />);
       continue;
     }
 
@@ -86,19 +60,19 @@ export function SimpleMarkdown({ content }: { content: string }) {
       const text = hMatch[2].trim();
       if (lvl === 1) {
         blocks.push(
-          <h1 key={`h-${i}`} className="font-display text-lg font-bold mt-4 mb-2 text-[#111827] dark:text-[#F8FAFC]">
+          <h1 key={`h-${i}`} className="font-display text-lg font-bold mt-4 mb-2 text-[var(--lp-text)]">
             {renderInline(text)}
           </h1>
         );
       } else if (lvl === 2) {
         blocks.push(
-          <h2 key={`h-${i}`} className="font-display text-base font-bold mt-4 mb-1.5 text-[#111827] dark:text-[#F8FAFC]">
+          <h2 key={`h-${i}`} className="font-display text-base font-bold mt-4 mb-1.5 text-[var(--lp-text)]">
             {renderInline(text)}
           </h2>
         );
       } else {
         blocks.push(
-          <h3 key={`h-${i}`} className="font-display text-sm font-semibold mt-3 mb-1 text-[#111827] dark:text-[#F8FAFC]">
+          <h3 key={`h-${i}`} className="font-display text-sm font-semibold mt-3 mb-1 text-[var(--lp-text)]">
             {renderInline(text)}
           </h3>
         );
@@ -119,7 +93,7 @@ export function SimpleMarkdown({ content }: { content: string }) {
         i++;
       }
       blocks.push(
-        <ul key={`ul-${i}`} className="list-disc pl-5 space-y-1 my-2 text-xs sm:text-sm text-[#334155] dark:text-[#CBD5E1]">
+        <ul key={`ul-${i}`} className="list-disc pl-5 space-y-1 my-2 text-xs sm:text-sm text-[var(--lp-text-secondary)]">
           {items}
         </ul>
       );
@@ -136,22 +110,25 @@ export function SimpleMarkdown({ content }: { content: string }) {
         i++;
       }
       blocks.push(
-        <div key={`tbl-${i}`} className="my-3 overflow-x-auto rounded-lg border border-[#E2E8F0] dark:border-[#1E293B]">
+        <div key={`tbl-${i}`} className="my-3 overflow-x-auto rounded-[var(--lp-radius-lg)] border border-[var(--lp-border)]">
           <table className="w-full text-xs text-left">
-            <thead className="bg-[#F8FAFC] dark:bg-[#0B0F19]">
+            <thead className="bg-[var(--lp-surface-2)]">
               <tr>
                 {headerCells.map((hc, idx) => (
-                  <th key={idx} className="px-3 py-2 font-semibold border-b border-[#E2E8F0] dark:border-[#1E293B]">
+                  <th
+                    key={idx}
+                    className="px-3 py-2 font-semibold text-[var(--lp-text-subtle)] border-b border-[var(--lp-divider)]"
+                  >
                     {renderInline(hc)}
                   </th>
                 ))}
               </tr>
             </thead>
-            <tbody>
+            <tbody className="divide-y divide-[var(--lp-divider)]">
               {rows.map((r, rIdx) => (
-                <tr key={rIdx} className="border-b last:border-b-0 border-[#E2E8F0] dark:border-[#1E293B]">
+                <tr key={rIdx}>
                   {r.map((cell, cIdx) => (
-                    <td key={cIdx} className="px-3 py-2 text-[#334155] dark:text-[#CBD5E1]">
+                    <td key={cIdx} className="px-3 py-2 text-[var(--lp-text-secondary)]">
                       {renderInline(cell)}
                     </td>
                   ))}
@@ -172,7 +149,7 @@ export function SimpleMarkdown({ content }: { content: string }) {
 
     // Paragraph
     blocks.push(
-      <p key={`p-${i}`} className="my-2 text-xs sm:text-sm text-[#334155] dark:text-[#CBD5E1] leading-relaxed">
+      <p key={`p-${i}`} className="my-2 text-xs sm:text-sm text-[var(--lp-text-secondary)] leading-relaxed">
         {renderInline(line)}
       </p>
     );

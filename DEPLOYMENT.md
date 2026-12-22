@@ -42,8 +42,12 @@ Create a **New Web Service** connected to your GitHub repo (or use `render.yaml`
 | `DATABASE_URL` | Your Supabase Session Pooler PostgreSQL URL |
 | `DIRECT_URL` | Same Supabase Session Pooler PostgreSQL URL (IPv4-safe) |
 | `SESSION_SECRET` | Random 32+ byte hex string (`openssl rand -hex 32`) |
-| `CORS_ORIGIN` | Your Vercel URL, e.g. `https://launchpad.vercel.app` (no trailing slash) |
+| `APP_URL` | Your Vercel URL, e.g. `https://launchpadog.vercel.app` (no trailing slash) |
+| `CORS_ORIGIN` | Your Vercel URL, e.g. `https://launchpadog.vercel.app` (no trailing slash) |
 | `ADMIN_PASSCODE` | Strong passcode (required in production for `/api/auth/claim-admin`) |
+| `GOOGLE_CLIENT_ID` | *(Optional)* Google OAuth 2.0 Client ID |
+| `GOOGLE_CLIENT_SECRET` | *(Optional)* Google OAuth 2.0 Client Secret (backend-only) |
+| `GOOGLE_REDIRECT_URI` | *(Optional)* `https://launchpadog.vercel.app/api/auth/google/callback` |
 | `JUDGE0_API_URL` | *(Optional)* Leave blank until a dedicated Judge0 VM is deployed |
 | `JUDGE0_API_KEY` | *(Optional)* Leave blank until a dedicated Judge0 VM is deployed |
 
@@ -91,7 +95,8 @@ Leave **`VITE_API_URL` blank / unset** on Vercel!
 
 ## 6. Troubleshooting
 - **CORS / 403 errors:** Confirm `CORS_ORIGIN` on Render exactly matches your Vercel URL (`https://...`, no trailing `/`).
-- **Cookies across Vercel → Render:** Production sets `HttpOnly; Secure; SameSite=None`, and the frontend also sends `Authorization: Bearer <token>`.
+- **Cookies via Vercel proxy:** Production sets first-party `HttpOnly; Secure; SameSite=Lax` cookies via the `vercel.json` `/api/:path*` same-origin rewrite (`server/auth.ts`). The client also keeps a short-lived in-memory bearer token only during the current tab lifecycle (never stored in `localStorage` or `sessionStorage`).
+- **Supabase `P1001` on IPv4 networks:** If `prisma migrate status` cannot reach `db.<PROJECT_REF>.supabase.com:5432`, run with `DIRECT_URL` pointed to the Session Pooler URL (`aws-0-<region>.pooler.supabase.com:5432`).
 - **Cold start on Render Free Tier:** First request after inactivity may take ~30–50 seconds while the container wakes up.
 - **`npm install` peer error:** Ensure Render uses `npm install --legacy-peer-deps`.
 - **Prisma client missing:** Confirm `npm run build:backend` (`prisma generate`) runs in Render's Build Command.

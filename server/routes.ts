@@ -4,6 +4,7 @@ import path from 'path';
 import express, { type Router } from 'express';
 import { z } from 'zod';
 import { prisma } from './db.ts';
+import { wrapAsyncRouter } from './asyncHandler.ts';
 import {
   attachOptionalAuth,
   type AuthenticatedRequest,
@@ -34,16 +35,31 @@ import {
   dbRoleToApi,
 } from './prismaRepo.ts';
 import { SEED_ROADMAPS } from '../src/data/seedCatalog.ts';
+import {
+  evaluateUserAchievements,
+  todayKolkataDateStr,
+  yesterdayKolkataDateStr,
+} from './achievementService.ts';
 import type { AuthSessionUser, ProgrammingLanguage } from '../src/types/launchpad.ts';
 
+function isSafeAvatarUrl(url: string): boolean {
+  const trimmed = url.trim();
+  if (!trimmed) return true;
+  if (trimmed.startsWith('/src/assets/') || trimmed.startsWith('/assets/')) return true;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
 function todayDateStr(): string {
-  return new Date().toISOString().slice(0, 10);
+  return todayKolkataDateStr();
 }
 
 function yesterdayDateStr(dateStr: string): string {
-  const d = new Date(`${dateStr}T00:00:00.000Z`);
-  d.setUTCDate(d.getUTCDate() - 1);
-  return d.toISOString().slice(0, 10);
+  return yesterdayKolkataDateStr(dateStr);
 }
 
 async function buildAuthPayload(userId: string): Promise<AuthSessionUser | null> {
@@ -90,6 +106,7 @@ async function buildAuthPayload(userId: string): Promise<AuthSessionUser | null>
       onboardingCompletedAt: p?.onboardingCompletedAt ? p.onboardingCompletedAt.toISOString() : null,
       tourCompletedAt: p?.tourCompletedAt ? p.tourCompletedAt.toISOString() : null,
       checklistDismissedAt: p?.checklistDismissedAt ? p.checklistDismissedAt.toISOString() : null,
+      pinnedSubjects: p?.pinnedSubjects || [],
     },
     achievements: user.achievements.map((a) => ({
       id: a.id,
@@ -155,7 +172,7 @@ function getDailyChallenge(problemIds: string[]) {
 }
 
 export function createApiRouter(): Router {
-  const router = express.Router();
+  const router = wrapAsyncRouter(express.Router());
   router.use(attachOptionalAuth);
 
   const authLimiter = createRateLimiter('auth', 20, 60_000);
@@ -398,6 +415,20 @@ export function createApiRouter(): Router {
       return;
     }
     await prisma.user.update({ where: { id: req.authUser!.id }, data: { role: 'ADMIN' } });
+    try {
+      await prisma.auditLog.create({
+        data: {
+          id: `aud-${crypto.randomUUID()}`,
+          actorId: req.authUser!.id,
+          action: 'CLAIM_ADMIN',
+          entityType: 'User',
+          entityId: req.authUser!.id,
+          metadata: {},
+        },
+      });
+    } catch {
+      // non-fatal audit log write
+    }
     res.json({ session: await buildAuthPayload(req.authUser!.id) });
   });
 
@@ -422,6 +453,10 @@ export function createApiRouter(): Router {
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'Invalid profile update payload.' });
+      return;
+    }
+    if (parsed.data.avatarUrl !== undefined && !isSafeAvatarUrl(parsed.data.avatarUrl)) {
+      res.status(400).json({ error: 'Avatar URL must be an http(s) link or approved local asset.' });
       return;
     }
     const userId = req.authUser!.id;
@@ -559,6 +594,7 @@ export function createApiRouter(): Router {
           onboardingCompletedAt: p?.onboardingCompletedAt ? p.onboardingCompletedAt.toISOString() : null,
           tourCompletedAt: p?.tourCompletedAt ? p.tourCompletedAt.toISOString() : null,
           checklistDismissedAt: p?.checklistDismissedAt ? p.checklistDismissedAt.toISOString() : null,
+          pinnedSubjects: p?.pinnedSubjects || [],
         },
         achievements: updated.achievements.map((a) => ({
           id: a.id,
@@ -618,6 +654,136 @@ export function createApiRouter(): Router {
     }
   });
 
+  router.put('/profile/pins', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      const schema = z.object({
+        pinnedSubjects: z.array(z.string().trim().min(1).max(80)).max(8),
+      });
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: 'Invalid pinned subjects payload.' });
+        return;
+      }
+      const userId = req.authUser!.id;
+      const requested = Array.from(new Set(parsed.data.pinnedSubjects));
+      let validIds: string[] = [];
+      if (requested.length > 0) {
+        const found = await prisma.subject.findMany({
+          where: { id: { in: requested }, status: 'PUBLISHED' },
+          select: { id: true },
+        });
+        const validSet = new Set(found.map((s) => s.id));
+        validIds = requested.filter((id) => validSet.has(id));
+      }
+      await prisma.profile.upsert({
+        where: { userId },
+        update: { pinnedSubjects: validIds },
+        create: { userId, pinnedSubjects: validIds },
+      });
+      res.json({ pinnedSubjects: validIds, session: await buildAuthPayload(userId) });
+    } catch (err) {
+      console.error('PUT /api/profile/pins failed:', err instanceof Error ? err.message : err);
+      res.status(503).json({ error: 'Unable to update pinned subjects right now.' });
+    }
+  });
+
+  // --- PUBLIC LANDING OVERVIEW (Cached 5 min, zero user data, low pooler concurrency) ---
+  let publicOverviewCache: { expiresAt: number; payload: object } | null = null;
+  router.get('/public/overview', async (_req, res) => {
+    try {
+      const nowMs = Date.now();
+      if (publicOverviewCache && publicOverviewCache.expiresAt > nowMs) {
+        res.json(publicOverviewCache.payload);
+        return;
+      }
+      const dbCatToApi = (cat: string): string => {
+        if (cat === 'CORE_CS') return 'Core CS';
+        if (cat === 'LANGUAGES') return 'Languages';
+        if (cat === 'SQL') return 'SQL';
+        if (cat === 'APTITUDE') return 'Aptitude';
+        if (cat === 'PLACEMENT') return 'Placement';
+        return 'DSA';
+      };
+      // Batch max 2 concurrent Prisma queries to protect Supabase Session Pooler (pool_size: 15)
+      const [subjectsRaw, publishedLessons] = await Promise.all([
+        prisma.subject.findMany({
+          where: { status: 'PUBLISHED' },
+          select: {
+            id: true,
+            slug: true,
+            title: true,
+            category: true,
+            level: true,
+            estimatedHours: true,
+            modules: {
+              select: {
+                lessons: {
+                  where: { status: 'PUBLISHED', origin: 'ORIGINAL_LAUNCHPAD' },
+                  select: { id: true },
+                },
+              },
+            },
+          },
+          orderBy: { title: 'asc' },
+        }),
+        prisma.lesson.count({ where: { status: 'PUBLISHED', origin: 'ORIGINAL_LAUNCHPAD' } }),
+      ]);
+      const [guidesCount, practiceQuestionsCount] = await Promise.all([
+        prisma.lesson.count({ where: { status: 'PUBLISHED', origin: 'OPEN_LICENSED' } }),
+        prisma.question.count({ where: { status: 'PUBLISHED', NOT: { questionType: 'APTITUDE_QA' } } }),
+      ]);
+      const [aptitudeCount, solutionsCount] = await Promise.all([
+        prisma.question.count({ where: { status: 'PUBLISHED', questionType: 'APTITUDE_QA' } }),
+        prisma.solutionEntry.count({ where: { status: 'PUBLISHED' } }),
+      ]);
+      const [multiLangSolutionsCount, sheetsCount] = await Promise.all([
+        prisma.solutionEntry.count({ where: { status: 'PUBLISHED', languageCount: { gte: 2 } } }),
+        prisma.sheet.count({ where: { category: 'Official' } }),
+      ]);
+      const [problemsCount, sampleProblemsRaw] = await Promise.all([
+        prisma.problem.count(),
+        prisma.problem.findMany({
+          select: { slug: true, title: true, difficulty: true, topicTags: true },
+          take: 6,
+          orderBy: { id: 'asc' },
+        }),
+      ]);
+
+      const payload = {
+        publishedSubjects: subjectsRaw.length,
+        publishedLessons,
+        guidesCount,
+        practiceQuestionsCount,
+        aptitudeCount,
+        solutionsCount,
+        multiLangSolutionsCount,
+        problemsCount,
+        sheetsCount,
+        roadmapsCount: SEED_ROADMAPS.length,
+        subjects: subjectsRaw.map((s) => ({
+          id: s.id,
+          slug: s.slug,
+          title: s.title,
+          category: dbCatToApi(s.category),
+          level: s.level,
+          estimatedHours: s.estimatedHours,
+          lessonCount: s.modules.reduce((acc, m) => acc + m.lessons.length, 0),
+        })),
+        sampleProblems: sampleProblemsRaw.map((p) => ({
+          slug: p.slug,
+          title: p.title,
+          difficulty: dbDiffToApi(p.difficulty),
+          topicTags: p.topicTags,
+        })),
+      };
+      publicOverviewCache = { expiresAt: nowMs + 5 * 60_000, payload };
+      res.json(payload);
+    } catch (err) {
+      console.error('GET /api/public/overview failed:', err instanceof Error ? err.message : err);
+      res.status(503).json({ error: 'Unable to load platform overview right now.' });
+    }
+  });
+
   // --- CATALOG & PROBLEMS ---
   router.get('/catalog', async (req: AuthenticatedRequest, res) => {
     try {
@@ -635,7 +801,7 @@ export function createApiRouter(): Router {
         userProgress: dbCatalog.userProgress,
         userBookmarks: dbCatalog.userBookmarks,
         userNotes: dbCatalog.userNotes,
-        userRoadmapProgress: {},
+        userRoadmapProgress: dbCatalog.userRoadmapProgress,
       });
     } catch (err) {
       console.error('GET /api/catalog failed:', err instanceof Error ? err.message : err);
@@ -674,67 +840,239 @@ export function createApiRouter(): Router {
     });
   });
 
-  // --- DASHBOARD (100% Supabase PostgreSQL) ---
+  // --- DASHBOARD (100% Supabase PostgreSQL, pooler-safe lean queries) ---
   router.get('/dashboard', requireAuth, async (req: AuthenticatedRequest, res) => {
-    const userId = req.authUser!.id;
-    const [profile, problems, progs, activities, achievements] = await Promise.all([
-      prisma.profile.findUnique({ where: { userId } }),
-      prisma.problem.findMany({ include: { examples: true, sheetMappings: true } }),
-      prisma.userProblemProgress.findMany({ where: { userId } }),
-      prisma.userLearningActivity.findMany({ where: { userId } }),
-      prisma.userAchievement.findMany({ where: { userId } }),
-    ]);
-    const solvedSet = new Set(progs.filter((p) => p.solved).map((p) => p.problemId));
-    const difficultyBreakdown = {
-      Easy: { solved: 0, total: 0 },
-      Medium: { solved: 0, total: 0 },
-      Hard: { solved: 0, total: 0 },
-    };
-    const topicMap = new Map<string, { solved: number; total: number }>();
-    for (const prob of problems) {
-      const d = dbDiffToApi(prob.difficulty);
-      difficultyBreakdown[d].total += 1;
-      if (solvedSet.has(prob.id)) difficultyBreakdown[d].solved += 1;
-      const t = prob.topicTags[0] || 'General';
-      const cur = topicMap.get(t) || { solved: 0, total: 0 };
-      cur.total += 1;
-      if (solvedSet.has(prob.id)) cur.solved += 1;
-      topicMap.set(t, cur);
+    try {
+      const userId = req.authUser!.id;
+      const dbCatToApi = (cat: string): string => {
+        if (cat === 'CORE_CS') return 'Core CS';
+        if (cat === 'LANGUAGES') return 'Languages';
+        if (cat === 'SQL') return 'SQL';
+        if (cat === 'APTITUDE') return 'Aptitude';
+        if (cat === 'PLACEMENT') return 'Placement';
+        return 'DSA';
+      };
+
+      // Keep concurrency <= 2 per batch so Supabase Session Pooler (pool_size: 15) stays healthy
+      const [profile, problems] = await Promise.all([
+        prisma.profile.findUnique({
+          where: { userId },
+          select: {
+            currentStreak: true,
+            longestStreak: true,
+            dsaLevel: true,
+            onboardingGoals: true,
+            careerPath: true,
+            pinnedSubjects: true,
+          },
+        }),
+        prisma.problem.findMany({
+          select: { id: true, slug: true, title: true, difficulty: true, topicTags: true },
+          orderBy: { id: 'asc' },
+        }),
+      ]);
+      const [progs, activities] = await Promise.all([
+        prisma.userProblemProgress.findMany({
+          where: { userId },
+          select: { problemId: true, solved: true },
+        }),
+        prisma.userLearningActivity.findMany({
+          where: { userId },
+          select: { date: true, count: true, actions: true },
+        }),
+      ]);
+      const [achievements, lessonProgs] = await Promise.all([
+        prisma.userAchievement.findMany({ where: { userId } }),
+        prisma.userLessonProgress.findMany({
+          where: { userId, completed: true },
+          select: {
+            lessonId: true,
+            completedAt: true,
+            lesson: { select: { module: { select: { subjectId: true } } } },
+          },
+          orderBy: { completedAt: 'desc' },
+        }),
+      ]);
+      const subjectsRaw = await prisma.subject.findMany({
+        where: { status: 'PUBLISHED' },
+        select: {
+          id: true,
+          slug: true,
+          title: true,
+          category: true,
+          level: true,
+          estimatedHours: true,
+          modules: {
+            orderBy: { orderIndex: 'asc' },
+            select: {
+              lessons: {
+                where: { status: 'PUBLISHED', origin: 'ORIGINAL_LAUNCHPAD' },
+                orderBy: { orderIndex: 'asc' },
+                select: { id: true, title: true },
+              },
+            },
+          },
+        },
+        orderBy: { title: 'asc' },
+      });
+
+      const solvedSet = new Set(progs.filter((p) => p.solved).map((p) => p.problemId));
+      const difficultyBreakdown = {
+        Easy: { solved: 0, total: 0 },
+        Medium: { solved: 0, total: 0 },
+        Hard: { solved: 0, total: 0 },
+      };
+      const topicMap = new Map<string, { solved: number; total: number }>();
+      for (const prob of problems) {
+        const d = dbDiffToApi(prob.difficulty);
+        difficultyBreakdown[d].total += 1;
+        if (solvedSet.has(prob.id)) difficultyBreakdown[d].solved += 1;
+        const t = prob.topicTags[0] || 'General';
+        const cur = topicMap.get(t) || { solved: 0, total: 0 };
+        cur.total += 1;
+        if (solvedSet.has(prob.id)) cur.solved += 1;
+        topicMap.set(t, cur);
+      }
+
+      const actByDate = new Map(activities.map((a) => [a.date, a.count]));
+      const now = new Date();
+      const heatmap: Array<{ date: string; count: number }> = [];
+      for (let i = 139; i >= 0; i--) {
+        const d = new Date(now);
+        d.setUTCDate(d.getUTCDate() - i);
+        const ds = d.toISOString().slice(0, 10);
+        heatmap.push({ date: ds, count: actByDate.get(ds) || 0 });
+      }
+      const last7 = heatmap.slice(-7);
+      const weeklyChart = last7.map((h) => ({
+        day: new Date(`${h.date}T00:00:00.000Z`).toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' }),
+        date: h.date,
+        solved: h.count,
+      }));
+      const studyDaysThisWeek = last7.filter((h) => h.count > 0).length;
+      const todayStr = todayDateStr();
+      const todayActionsCount = actByDate.get(todayStr) || 0;
+
+      // Real lesson completion & Continue Learning calculation
+      const completedLessonIds = new Set(lessonProgs.map((lp) => lp.lessonId));
+      let totalPublishedLessons = 0;
+      let completedLessonsCount = 0;
+      const subjectsSummary = subjectsRaw.map((s) => {
+        const lessons = s.modules.flatMap((m) => m.lessons);
+        const lessonCount = lessons.length;
+        const completedCount = lessons.filter((l) => completedLessonIds.has(l.id)).length;
+        totalPublishedLessons += lessonCount;
+        completedLessonsCount += completedCount;
+        return {
+          id: s.id,
+          slug: s.slug,
+          title: s.title,
+          category: dbCatToApi(s.category),
+          level: s.level,
+          estimatedHours: s.estimatedHours,
+          lessonCount,
+          completedCount,
+        };
+      });
+
+      let continueLesson: {
+        subjectId: string;
+        subjectTitle: string;
+        lessonId: string;
+        lessonTitle: string;
+        completedCount: number;
+        totalCount: number;
+      } | null = null;
+      if (lessonProgs.length > 0) {
+        const latestSubjectId = lessonProgs[0].lesson.module.subjectId;
+        const subj = subjectsRaw.find((s) => s.id === latestSubjectId);
+        if (subj) {
+          const allLessons = subj.modules.flatMap((m) => m.lessons);
+          const nextUnfinished = allLessons.find((l) => !completedLessonIds.has(l.id)) || allLessons[0];
+          if (nextUnfinished) {
+            continueLesson = {
+              subjectId: subj.id,
+              subjectTitle: subj.title,
+              lessonId: nextUnfinished.id,
+              lessonTitle: nextUnfinished.title,
+              completedCount: allLessons.filter((l) => completedLessonIds.has(l.id)).length,
+              totalCount: allLessons.length,
+            };
+          }
+        }
+      }
+
+      // Deterministic recommended problem based on DSA level & unsolved status
+      const dsaLevel = profile?.dsaLevel || '';
+      const isBeginner = dsaLevel === 'complete_beginner' || dsaLevel === 'beginner';
+      const preferredDiff = isBeginner ? 'Easy' : dsaLevel === 'advanced' ? 'Hard' : 'Medium';
+      const unsolved = problems.filter((p) => !solvedSet.has(p.id));
+      const matchedRec =
+        unsolved.find((p) => dbDiffToApi(p.difficulty) === preferredDiff) ||
+        unsolved[0] ||
+        problems[0] ||
+        null;
+      const recommendedProblem = matchedRec
+        ? {
+            id: matchedRec.id,
+            slug: matchedRec.slug,
+            title: matchedRec.title,
+            difficulty: dbDiffToApi(matchedRec.difficulty),
+            topicTags: matchedRec.topicTags,
+            reason:
+              unsolved.length === 0
+                ? 'All current problems solved — revisit for mastery'
+                : isBeginner
+                ? 'Matched to your Beginner pace'
+                : dsaLevel === 'advanced'
+                ? 'Selected to stretch your algorithmic depth'
+                : 'Next unsolved problem for steady progression',
+          }
+        : null;
+
+      // Sort recent activity newest-first
+      const recentActivity = activities
+        .flatMap((a) =>
+          Array.isArray(a.actions)
+            ? (a.actions as Array<{ type: string; label: string; timestamp: string }>)
+            : []
+        )
+        .filter((item) => item && typeof item.timestamp === 'string')
+        .sort((a, b) => (a.timestamp < b.timestamp ? 1 : -1))
+        .slice(0, 8);
+
+      const dc = getDailyChallenge(problems.map((p) => p.id));
+      const dcProb = problems.find((p) => p.id === dc.problemId) || problems[0] || null;
+      res.json({
+        totalProblems: problems.length,
+        solvedCount: solvedSet.size,
+        completionPercentage: problems.length > 0 ? Math.round((solvedSet.size / problems.length) * 100) : 0,
+        difficultyBreakdown,
+        currentStreak: profile?.currentStreak || 0,
+        longestStreak: profile?.longestStreak || 0,
+        heatmap,
+        weeklyChart,
+        topicCompletion: Array.from(topicMap.entries())
+          .map(([topic, c]) => ({ topic, solved: c.solved, total: c.total, percentage: c.total ? Math.round((c.solved / c.total) * 100) : 0 }))
+          .slice(0, 8),
+        recentActivity,
+        continueRoadmap: null,
+        recentProblems: [],
+        dailyChallengeProblem: dcProb ? { ...dcProb, difficulty: dbDiffToApi(dcProb.difficulty) } : null,
+        achievements: achievements.map((a) => ({ ...a, unlockedAt: a.unlockedAt.toISOString() })),
+        completedLessonsCount,
+        totalPublishedLessons,
+        studyDaysThisWeek,
+        todayActionsCount,
+        pinnedSubjects: profile?.pinnedSubjects || [],
+        subjectsSummary,
+        continueLesson,
+        recommendedProblem,
+      });
+    } catch (err) {
+      console.error('GET /api/dashboard failed:', err instanceof Error ? err.message : err);
+      res.status(503).json({ error: 'Unable to load dashboard analytics right now. Please retry.' });
     }
-    const actByDate = new Map(activities.map((a) => [a.date, a.count]));
-    const now = new Date();
-    const heatmap: Array<{ date: string; count: number }> = [];
-    for (let i = 139; i >= 0; i--) {
-      const d = new Date(now);
-      d.setUTCDate(d.getUTCDate() - i);
-      const ds = d.toISOString().slice(0, 10);
-      heatmap.push({ date: ds, count: actByDate.get(ds) || 0 });
-    }
-    const weeklyChart = heatmap.slice(-7).map((h) => ({
-      day: new Date(`${h.date}T00:00:00.000Z`).toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' }),
-      date: h.date,
-      solved: h.count,
-    }));
-    const dc = getDailyChallenge(problems.map((p) => p.id));
-    const dcProb = problems.find((p) => p.id === dc.problemId) || problems[0] || null;
-    res.json({
-      totalProblems: problems.length,
-      solvedCount: solvedSet.size,
-      completionPercentage: problems.length > 0 ? Math.round((solvedSet.size / problems.length) * 100) : 0,
-      difficultyBreakdown,
-      currentStreak: profile?.currentStreak || 0,
-      longestStreak: profile?.longestStreak || 0,
-      heatmap,
-      weeklyChart,
-      topicCompletion: Array.from(topicMap.entries())
-        .map(([topic, c]) => ({ topic, solved: c.solved, total: c.total, percentage: c.total ? Math.round((c.solved / c.total) * 100) : 0 }))
-        .slice(0, 8),
-      recentActivity: activities.flatMap((a) => (Array.isArray(a.actions) ? a.actions : [])).slice(0, 10),
-      continueRoadmap: null,
-      recentProblems: [],
-      dailyChallengeProblem: dcProb ? { ...dcProb, difficulty: dbDiffToApi(dcProb.difficulty) } : null,
-      achievements: achievements.map((a) => ({ ...a, unlockedAt: a.unlockedAt.toISOString() })),
-    });
   });
 
   // --- STUDENT PROGRESS, BOOKMARKS & NOTES (100% Supabase PostgreSQL) ---
@@ -921,7 +1259,17 @@ export function createApiRouter(): Router {
       update: { completed: parsed.data.completed, completedAt: parsed.data.completed ? new Date() : null },
       create: { userId, lessonId: parsed.data.lessonId, completed: parsed.data.completed, completedAt: parsed.data.completed ? new Date() : null },
     });
-    if (parsed.data.completed) await recordDbActivity(userId, 'roadmap', `Completed lesson ${parsed.data.lessonId}`);
+    if (parsed.data.completed) {
+      const lesson = await prisma.lesson.findUnique({
+        where: { id: parsed.data.lessonId },
+        select: { title: true },
+      });
+      await recordDbActivity(
+        userId,
+        'lesson',
+        `Completed lesson: ${lesson?.title || parsed.data.lessonId}`
+      );
+    }
     const completedLessons = (await prisma.userLessonProgress.findMany({ where: { userId, completed: true } })).map((l) => l.lessonId);
     res.json({ ok: true, completedLessons });
   });
@@ -954,59 +1302,468 @@ export function createApiRouter(): Router {
     res.json({ ok: true, ...result, attempt: { ...attempt, attemptedAt: attempt.attemptedAt.toISOString() } });
   });
 
-  // --- ADMIN ANALYTICS, USERS & CONTENT STUDIO (100% Supabase PostgreSQL) ---
-  router.get('/admin/analytics', requireAuth, requireAdmin, async (_req, res) => {
-    const [totalUsers, totalProblems, totalSheets, totalSolves, users] = await Promise.all([
-      prisma.user.count(),
-      prisma.problem.count(),
-      prisma.sheet.count(),
-      prisma.userProblemProgress.count({ where: { solved: true } }),
-      prisma.user.findMany({
+  // --- ROADMAP MODULE PROGRESS (100% Supabase PostgreSQL) ---
+  router.post('/progress/roadmap', requireAuth, async (req: AuthenticatedRequest, res) => {
+    const schema = z.object({
+      roadmapId: z.string().trim().min(1).max(80),
+      moduleId: z.string().trim().min(1).max(80),
+      completed: z.boolean(),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid roadmap progress payload.' });
+      return;
+    }
+    const rm = SEED_ROADMAPS.find((r) => r.id === parsed.data.roadmapId);
+    const mod = rm?.modules.find((m) => m.id === parsed.data.moduleId);
+    if (!rm || !mod) {
+      res.status(404).json({ error: 'Roadmap or module not found.' });
+      return;
+    }
+    const userId = req.authUser!.id;
+    await prisma.userRoadmapModuleProgress.upsert({
+      where: {
+        userId_roadmapId_moduleId: {
+          userId,
+          roadmapId: rm.id,
+          moduleId: mod.id,
+        },
+      },
+      update: {
+        completed: parsed.data.completed,
+        completedAt: parsed.data.completed ? new Date() : null,
+      },
+      create: {
+        userId,
+        roadmapId: rm.id,
+        moduleId: mod.id,
+        completed: parsed.data.completed,
+        completedAt: parsed.data.completed ? new Date() : null,
+      },
+    });
+    if (parsed.data.completed) {
+      await updateDbStreak(userId);
+      await recordDbActivity(userId, 'roadmap', `Completed module: ${mod.title}`);
+    }
+    const rows = await prisma.userRoadmapModuleProgress.findMany({
+      where: { userId, roadmapId: rm.id, completed: true },
+      select: { moduleId: true },
+    });
+    res.json({
+      completedModuleIds: rows.map((r) => r.moduleId),
+      session: await buildAuthPayload(userId),
+    });
+  });
+
+  // --- CUSTOM DSA SHEETS (Ownership-enforced Supabase PostgreSQL CRUD) ---
+  router.get('/sheets/custom', requireAuth, async (req: AuthenticatedRequest, res) => {
+    const userId = req.authUser!.id;
+    const sheets = await prisma.sheet.findMany({
+      where: { ownerId: userId, category: 'Custom' },
+      include: {
+        topics: { orderBy: { orderIndex: 'asc' } },
+        mappings: { select: { problemId: true, topicId: true, orderIndex: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+    res.json({ sheets });
+  });
+
+  router.get('/sheets/custom/:id', requireAuth, async (req: AuthenticatedRequest, res) => {
+    const userId = req.authUser!.id;
+    const sheet = await prisma.sheet.findUnique({
+      where: { id: req.params.id },
+      include: {
+        topics: { orderBy: { orderIndex: 'asc' } },
+        mappings: {
+          orderBy: { orderIndex: 'asc' },
+          include: { problem: { select: { id: true, slug: true, title: true, difficulty: true, topicTags: true } } },
+        },
+      },
+    });
+    if (!sheet || sheet.category !== 'Custom') {
+      res.status(404).json({ error: 'Custom sheet not found.' });
+      return;
+    }
+    if (sheet.ownerId !== userId) {
+      res.status(403).json({ error: 'You do not have permission to view this sheet.' });
+      return;
+    }
+    res.json({ sheet });
+  });
+
+  router.post('/sheets/custom', requireAuth, async (req: AuthenticatedRequest, res) => {
+    const schema = z.object({
+      title: z.string().trim().min(2).max(100),
+      description: z.string().trim().max(400).optional().default(''),
+      problemIds: z.array(z.string().trim().min(1)).max(100).optional().default([]),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid custom sheet payload.' });
+      return;
+    }
+    const userId = req.authUser!.id;
+    const uniqueProblemIds = Array.from(new Set(parsed.data.problemIds));
+    const validProblems =
+      uniqueProblemIds.length > 0
+        ? await prisma.problem.findMany({
+            where: { id: { in: uniqueProblemIds } },
+            select: { id: true },
+          })
+        : [];
+    const validIds = validProblems.map((p) => p.id);
+    const sheetId = `sheet-custom-${crypto.randomUUID().slice(0, 8)}`;
+    const topicId = `topic-${sheetId}-1`;
+    const slugBase = parsed.data.title
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '') || 'custom-sheet';
+    const slug = `${slugBase}-${sheetId.slice(-6)}`;
+
+    const created = await prisma.$transaction(async (tx) => {
+      const sheet = await tx.sheet.create({
+        data: {
+          id: sheetId,
+          slug,
+          title: parsed.data.title,
+          description: parsed.data.description || 'Personal curated DSA problem list.',
+          category: 'Custom',
+          ownerId: userId, // Never trust client-supplied ownerId
+          estimatedHours: Math.max(2, validIds.length * 1),
+          featured: false,
+        },
+      });
+      await tx.sheetTopic.create({
+        data: {
+          id: topicId,
+          sheetId: sheet.id,
+          title: 'Selected Problems',
+          orderIndex: 1,
+          description: 'Problems curated in this personal sheet.',
+        },
+      });
+      if (validIds.length > 0) {
+        await tx.problemTopic.createMany({
+          data: validIds.map((problemId, index) => ({
+            problemId,
+            sheetId: sheet.id,
+            topicId,
+            orderIndex: index + 1,
+          })),
+          skipDuplicates: true,
+        });
+      }
+      return sheet;
+    });
+
+    res.status(201).json({
+      sheet: {
+        ...created,
+        category: 'Custom' as const,
+        createdAt: created.createdAt.toISOString(),
+      },
+    });
+  });
+
+  router.patch('/sheets/custom/:id', requireAuth, async (req: AuthenticatedRequest, res) => {
+    const schema = z.object({
+      title: z.string().trim().min(2).max(100).optional(),
+      description: z.string().trim().max(400).optional(),
+      addProblemId: z.string().trim().min(1).optional(),
+      removeProblemId: z.string().trim().min(1).optional(),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid sheet update payload.' });
+      return;
+    }
+    const userId = req.authUser!.id;
+    const sheet = await prisma.sheet.findUnique({
+      where: { id: req.params.id },
+      include: { topics: { orderBy: { orderIndex: 'asc' } } },
+    });
+    if (!sheet || sheet.category !== 'Custom') {
+      res.status(404).json({ error: 'Custom sheet not found.' });
+      return;
+    }
+    if (sheet.ownerId !== userId) {
+      res.status(403).json({ error: 'You do not have permission to edit this sheet.' });
+      return;
+    }
+
+    await prisma.$transaction(async (tx) => {
+      if (parsed.data.title !== undefined || parsed.data.description !== undefined) {
+        await tx.sheet.update({
+          where: { id: sheet.id },
+          data: {
+            ...(parsed.data.title !== undefined ? { title: parsed.data.title } : {}),
+            ...(parsed.data.description !== undefined ? { description: parsed.data.description } : {}),
+          },
+        });
+      }
+      if (parsed.data.addProblemId) {
+        const problem = await tx.problem.findUnique({
+          where: { id: parsed.data.addProblemId },
+          select: { id: true },
+        });
+        if (!problem) {
+          throw Object.assign(new Error('Problem not found.'), { statusCode: 404 });
+        }
+        let defaultTopicId = sheet.topics[0]?.id;
+        if (!defaultTopicId) {
+          const createdTopic = await tx.sheetTopic.create({
+            data: {
+              id: `topic-${sheet.id}-1`,
+              sheetId: sheet.id,
+              title: 'Selected Problems',
+              orderIndex: 1,
+            },
+          });
+          defaultTopicId = createdTopic.id;
+        }
+        const existingCount = await tx.problemTopic.count({ where: { sheetId: sheet.id } });
+        await tx.problemTopic.upsert({
+          where: {
+            problemId_sheetId_topicId: {
+              problemId: problem.id,
+              sheetId: sheet.id,
+              topicId: defaultTopicId,
+            },
+          },
+          update: {},
+          create: {
+            problemId: problem.id,
+            sheetId: sheet.id,
+            topicId: defaultTopicId,
+            orderIndex: existingCount + 1,
+          },
+        });
+      }
+      if (parsed.data.removeProblemId) {
+        await tx.problemTopic.deleteMany({
+          where: { sheetId: sheet.id, problemId: parsed.data.removeProblemId },
+        });
+      }
+    }).catch((err: unknown) => {
+      const statusCode = (err as { statusCode?: number })?.statusCode;
+      if (statusCode === 404) {
+        res.status(404).json({ error: 'Problem not found.' });
+        return null;
+      }
+      throw err;
+    });
+
+    if (res.headersSent) return;
+    const updated = await prisma.sheet.findUnique({ where: { id: sheet.id } });
+    res.json({
+      sheet: updated
+        ? { ...updated, category: 'Custom' as const, createdAt: updated.createdAt.toISOString() }
+        : null,
+    });
+  });
+
+  router.delete('/sheets/custom/:id', requireAuth, async (req: AuthenticatedRequest, res) => {
+    const userId = req.authUser!.id;
+    const sheet = await prisma.sheet.findUnique({ where: { id: req.params.id } });
+    if (!sheet || sheet.category !== 'Custom') {
+      res.status(404).json({ error: 'Custom sheet not found.' });
+      return;
+    }
+    if (sheet.ownerId !== userId) {
+      res.status(403).json({ error: 'You do not have permission to delete this sheet.' });
+      return;
+    }
+    await prisma.sheet.delete({ where: { id: sheet.id } });
+    res.json({ ok: true });
+  });
+
+  // --- PERSONAL PLANNER (Deterministic, Ownership-enforced Supabase Persistence) ---
+  const plannerTaskSchema = z.object({
+    id: z.string().trim().min(1).max(80),
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    area: z.enum(['DSA', 'Programming', 'Core CS', 'SQL', 'Aptitude', 'Placement']),
+    title: z.string().trim().min(1).max(140),
+    minutes: z.number().int().min(10).max(240),
+    targetView: z.enum(['learn', 'sheets', 'roadmaps', 'practice', 'sql', 'placement', 'assessments']),
+    status: z.enum(['pending', 'in_progress', 'completed', 'skipped']),
+    completedAt: z.string().nullable().optional(),
+  });
+
+  router.get('/planner', requireAuth, async (req: AuthenticatedRequest, res) => {
+    const userId = req.authUser!.id;
+    const planner = await prisma.studyPlanner.findUnique({ where: { userId } });
+    if (!planner) {
+      res.json({ planner: null });
+      return;
+    }
+    res.json({
+      planner: {
+        userId: planner.userId,
+        weeklyAreas: planner.weeklyAreas,
+        restDays: planner.restDays,
+        sprintGoal: planner.sprintGoal,
+        sprintStart: planner.sprintStart,
+        tasks: Array.isArray(planner.tasks) ? planner.tasks : [],
+        updatedAt: planner.updatedAt.toISOString(),
+      },
+    });
+  });
+
+  router.put('/planner', requireAuth, async (req: AuthenticatedRequest, res) => {
+    const schema = z.object({
+      weeklyAreas: z
+        .array(z.enum(['DSA', 'Programming', 'Core CS', 'SQL', 'Aptitude', 'Placement']))
+        .min(1)
+        .max(6),
+      restDays: z.array(z.enum(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'])).max(5),
+      sprintGoal: z.string().trim().max(160).optional().default(''),
+      sprintStart: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().default(''),
+      tasks: z.array(plannerTaskSchema).max(100),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid planner payload.' });
+      return;
+    }
+    const userId = req.authUser!.id;
+    // Deduplicate tasks by ID to guarantee idempotent persistence
+    const seen = new Set<string>();
+    const dedupedTasks = parsed.data.tasks.filter((t) => {
+      if (seen.has(t.id)) return false;
+      seen.add(t.id);
+      return true;
+    });
+
+    const saved = await prisma.studyPlanner.upsert({
+      where: { userId },
+      update: {
+        weeklyAreas: parsed.data.weeklyAreas,
+        restDays: parsed.data.restDays,
+        sprintGoal: parsed.data.sprintGoal,
+        sprintStart: parsed.data.sprintStart,
+        tasks: dedupedTasks as unknown as object,
+      },
+      create: {
+        userId,
+        weeklyAreas: parsed.data.weeklyAreas,
+        restDays: parsed.data.restDays,
+        sprintGoal: parsed.data.sprintGoal,
+        sprintStart: parsed.data.sprintStart,
+        tasks: dedupedTasks as unknown as object,
+      },
+    });
+    res.json({
+      planner: {
+        userId: saved.userId,
+        weeklyAreas: saved.weeklyAreas,
+        restDays: saved.restDays,
+        sprintGoal: saved.sprintGoal,
+        sprintStart: saved.sprintStart,
+        tasks: Array.isArray(saved.tasks) ? saved.tasks : [],
+        updatedAt: saved.updatedAt.toISOString(),
+      },
+    });
+  });
+
+  // --- ACHIEVEMENTS & SAVED RESOURCES ---
+  router.get('/achievements', requireAuth, async (req: AuthenticatedRequest, res) => {
+    const result = await evaluateUserAchievements(req.authUser!.id);
+    res.json(result);
+  });
+
+  router.get('/profile/saved', requireAuth, async (req: AuthenticatedRequest, res) => {
+    const userId = req.authUser!.id;
+    const [bookmarks, notes] = await Promise.all([
+      prisma.userBookmark.findMany({
+        where: { userId },
         include: {
-          profile: true,
-          problemProgress: { where: { solved: true } },
+          problem: {
+            select: { id: true, slug: true, title: true, difficulty: true, topicTags: true },
+          },
         },
         orderBy: { createdAt: 'desc' },
       }),
+      prisma.problemNote.findMany({
+        where: { userId },
+        include: {
+          problem: {
+            select: { id: true, slug: true, title: true, difficulty: true },
+          },
+        },
+        orderBy: { updatedAt: 'desc' },
+      }),
     ]);
+
+    res.json({
+      bookmarks: bookmarks.map((b) => ({
+        problemId: b.problemId,
+        slug: b.problem.slug,
+        title: b.problem.title,
+        difficulty: dbDiffToApi(b.problem.difficulty),
+        topicTags: b.problem.topicTags,
+        createdAt: b.createdAt.toISOString(),
+      })),
+      notes: notes
+        .filter((n) => n.content.trim().length > 0)
+        .map((n) => ({
+          problemId: n.problemId,
+          slug: n.problem.slug,
+          title: n.problem.title,
+          difficulty: dbDiffToApi(n.problem.difficulty),
+          content: n.content,
+          updatedAt: n.updatedAt.toISOString(),
+        })),
+    });
+  });
+
+  // --- ADMIN ANALYTICS, USERS & CONTENT STUDIO (100% Supabase PostgreSQL) ---
+  router.get('/admin/analytics', requireAuth, requireAdmin, async (_req, res) => {
+    const [totalUsers, students] = await Promise.all([
+      prisma.user.count(),
+      prisma.user.count({ where: { role: 'STUDENT' } }),
+    ]);
+    const [teachers, admins] = await Promise.all([
+      prisma.user.count({ where: { role: 'TEACHER' } }),
+      prisma.user.count({ where: { role: 'ADMIN' } }),
+    ]);
+    const [publishedSubjects, publishedLessons] = await Promise.all([
+      prisma.subject.count({ where: { status: 'PUBLISHED' } }),
+      prisma.lesson.count({ where: { status: 'PUBLISHED' } }),
+    ]);
+    const [inReviewLessons, questions] = await Promise.all([
+      prisma.lesson.count({ where: { status: 'IN_REVIEW' } }),
+      prisma.question.count({ where: { status: 'PUBLISHED' } }),
+    ]);
+    const [assessments, totalProblems] = await Promise.all([
+      prisma.testTemplate.count(),
+      prisma.problem.count(),
+    ]);
+    const [totalSheets, totalSolves] = await Promise.all([
+      prisma.sheet.count(),
+      prisma.userProblemProgress.count({ where: { solved: true } }),
+    ]);
+    const [blogsPublished, blogsInReview] = await Promise.all([
+      prisma.blogPost.count({ where: { status: 'PUBLISHED' } }),
+      prisma.blogPost.count({ where: { status: 'IN_REVIEW' } }),
+    ]);
+
     res.json({
       totalUsers,
+      students,
+      teachers,
+      admins,
+      publishedSubjects,
+      publishedLessons,
+      inReviewLessons,
+      questions,
+      assessments,
       totalProblems,
       totalSheets,
       totalRoadmaps: SEED_ROADMAPS.length,
       totalSolves,
-      users: users.map((u) => ({
-        id: u.id,
-        email: u.email,
-        name: u.name,
-        role: dbRoleToApi(u.role),
-        college: u.profile?.college || '',
-        streak: u.profile?.currentStreak || 0,
-        solvedCount: u.problemProgress.length,
-        createdAt: u.createdAt.toISOString(),
-      })),
-    });
-  });
-
-  router.patch('/admin/users/:id/role', requireAuth, requireAdmin, async (req, res) => {
-    const schema = z.object({ role: z.enum(['student', 'teacher', 'admin']) });
-    const parsed = schema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({ error: 'Invalid role.' });
-      return;
-    }
-    const updated = await prisma.user.update({
-      where: { id: req.params.id },
-      data: { role: apiRoleToDb(parsed.data.role) },
-    });
-    res.json({
-      user: {
-        id: updated.id,
-        email: updated.email,
-        name: updated.name,
-        role: dbRoleToApi(updated.role),
-        createdAt: updated.createdAt.toISOString(),
-      },
+      blogsPublished,
+      blogsInReview,
     });
   });
 

@@ -48,10 +48,16 @@ async function main() {
       assert.equal(r2.status, 401);
     });
 
-    await check('GET /api/sql/problems strips referenceQuery server-side', async () => {
-      const d = (await (await fetch(`${base}/api/sql/problems`)).json()) as { problems: Array<Record<string, unknown>> };
+    await check('GET /api/sql/problems strips referenceQuery and seedSql and returns sampleTables', async () => {
+      const d = (await (await fetch(`${base}/api/sql/problems`)).json()) as {
+        problems: Array<Record<string, unknown>>;
+      };
       assert.equal(d.problems.length, 6);
       assert.equal('referenceQuery' in d.problems[0], false);
+      assert.equal('seedSql' in d.problems[0], false);
+      assert.ok(Array.isArray(d.problems[0].sampleTables));
+      assert.ok((d.problems[0].sampleTables as unknown[]).length >= 1);
+      assert.ok(typeof d.problems[0].starterQuery === 'string');
     });
 
     await check('All 6 SQL problems grade ACCEPTED with their exact queries in WASM sandbox', async () => {
@@ -66,6 +72,49 @@ async function main() {
         assert.equal(d.verdict, 'ACCEPTED', `Failed on ${prob.id}`);
         assert.equal(d.passed, true);
       }
+    });
+
+    await check('SQL sandbox handles empty results, invalid column/syntax, and row truncation limit', async () => {
+      const empty = await fetch(`${base}/api/sql/execute`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          problemId: 'sql-high-cgpa',
+          query: 'SELECT name FROM students WHERE cgpa > 99;',
+        }),
+      });
+      assert.equal(empty.status, 200);
+      const emptyData = (await empty.json()) as { ok: boolean; rows: unknown[] };
+      assert.equal(emptyData.ok, true);
+      assert.equal(emptyData.rows.length, 0);
+
+      const badCol = await fetch(`${base}/api/sql/execute`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          problemId: 'sql-high-cgpa',
+          query: 'SELECT nonexistent_col FROM students;',
+        }),
+      });
+      assert.equal(badCol.status, 400);
+      const badColData = (await badCol.json()) as { ok: boolean; error?: string };
+      assert.equal(badColData.ok, false);
+      assert.ok(badColData.error && badColData.error.length > 0);
+
+      const trunc = await fetch(`${base}/api/sql/execute`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          problemId: 'sql-high-cgpa',
+          query:
+            'WITH RECURSIVE cnt(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM cnt WHERE x < 150) SELECT x FROM cnt;',
+        }),
+      });
+      assert.equal(trunc.status, 200);
+      const truncData = (await trunc.json()) as { ok: boolean; rows: unknown[]; truncated?: boolean };
+      assert.equal(truncData.ok, true);
+      assert.equal(truncData.rows.length, 100);
+      assert.equal(truncData.truncated, true);
     });
 
     await check('SQL sandbox rejects wrong query (WRONG_ANSWER) & forbidden directives (400)', async () => {

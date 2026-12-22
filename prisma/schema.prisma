@@ -80,6 +80,8 @@ model User {
   submissions           Submission[]
   activities            UserLearningActivity[]
   achievements          UserAchievement[]
+  roadmapModuleProgress UserRoadmapModuleProgress[]
+  studyPlanner          StudyPlanner?
   customSheets          Sheet[]                @relation("SheetOwner")
   enrollments           BatchEnrollment[]
   taughtBatches         Batch[]                @relation("BatchTeacher")
@@ -92,6 +94,7 @@ model User {
   announcementReads     AnnouncementRead[]
   auditLogs             AuditLog[]
   oauthAccounts         OAuthAccount[]
+  blogPosts             BlogPost[]
 
   @@index([role])
 }
@@ -133,6 +136,7 @@ model Profile {
   onboardingCompletedAt DateTime?
   tourCompletedAt       DateTime?
   checklistDismissedAt  DateTime?
+  pinnedSubjects        String[]            @default([])
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
@@ -168,6 +172,37 @@ model ContentSource {
   lessons         Lesson[]
   questions       Question[]
   solutionSources SolutionSource[]
+}
+
+// ==========================================
+// 7. ROADMAP PROGRESS & PERSONAL PLANNER
+// ==========================================
+
+model UserRoadmapModuleProgress {
+  userId      String
+  roadmapId   String
+  moduleId    String
+  completed   Boolean   @default(true)
+  completedAt DateTime?
+  updatedAt   DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, roadmapId, moduleId])
+  @@index([userId, roadmapId])
+}
+
+model StudyPlanner {
+  userId      String   @id
+  weeklyAreas String[] @default(["DSA", "Core CS", "SQL"])
+  restDays    String[] @default(["Sun"])
+  sprintGoal  String   @default("")
+  sprintStart String   @default("")
+  tasks       Json     @default("[]")
+  updatedAt   DateTime @updatedAt
+  createdAt   DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 model Subject {
@@ -945,4 +980,32 @@ model SolutionSource {
   @@index([entryId])
   @@index([repo])
   @@index([sourceId])
+}
+
+// ==========================================
+// 9. BLOGS & TECHNICAL ARTICLES
+// ==========================================
+
+model BlogPost {
+  id             String        @id
+  slug           String        @unique
+  title          String
+  summary        String
+  content        String
+  category       String
+  tags           String[]      @default([])
+  readingTimeMin Int           @default(3)
+  featured       Boolean       @default(false)
+  origin         ContentOrigin @default(ORIGINAL_LAUNCHPAD)
+  status         ContentStatus @default(DRAFT)
+  authorId       String
+  publishedAt    DateTime?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  author User @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([status, publishedAt])
+  @@index([category, status])
+  @@index([authorId])
 }

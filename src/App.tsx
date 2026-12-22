@@ -3,8 +3,7 @@ import { AppProvider, useApp } from './context/AppContext.tsx';
 import { AppShell } from './components/layout/AppShell.tsx';
 import { LandingPage } from './components/landing/LandingPage.tsx';
 import { AuthView } from './components/auth/AuthView.tsx';
-import { GlobalSearchModal } from './components/ui/GlobalSearchModal.tsx';
-import { ToastContainer } from './components/ui/ToastContainer.tsx';
+import { GlobalSearchModal, Skeleton, ToastContainer, ErrorState, LoadingIndicator } from './components/ui/index.ts';
 
 // Code-split heavy workspace views so initial landing/auth bundle loads fast
 const OnboardingView = lazy(() =>
@@ -15,6 +14,9 @@ const ProductTour = lazy(() =>
 );
 const DashboardView = lazy(() =>
   import('./components/dashboard/DashboardView.tsx').then((m) => ({ default: m.DashboardView }))
+);
+const PrepHubView = lazy(() =>
+  import('./components/prephub/PrepHubView.tsx').then((m) => ({ default: m.PrepHubView }))
 );
 const LearnView = lazy(() =>
   import('./components/learn/LearnView.tsx').then((m) => ({ default: m.LearnView }))
@@ -27,6 +29,9 @@ const ProblemDetailView = lazy(() =>
 );
 const RoadmapsView = lazy(() =>
   import('./components/roadmaps/RoadmapsView.tsx').then((m) => ({ default: m.RoadmapsView }))
+);
+const PlannerView = lazy(() =>
+  import('./components/planner/PlannerView.tsx').then((m) => ({ default: m.PlannerView }))
 );
 const PracticeView = lazy(() =>
   import('./components/practice/PracticeView.tsx').then((m) => ({ default: m.PracticeView }))
@@ -49,20 +54,23 @@ const TeacherPortalView = lazy(() =>
 const ProfileView = lazy(() =>
   import('./components/profile/ProfileView.tsx').then((m) => ({ default: m.ProfileView }))
 );
+const AchievementsView = lazy(() =>
+  import('./components/achievements/AchievementsView.tsx').then((m) => ({ default: m.AchievementsView }))
+);
+const BlogsView = lazy(() =>
+  import('./components/blogs/BlogsView.tsx').then((m) => ({ default: m.BlogsView }))
+);
 const AdminView = lazy(() =>
   import('./components/admin/AdminView.tsx').then((m) => ({ default: m.AdminView }))
 );
 
 function ViewFallback() {
   return (
-    <div className="space-y-4 animate-pulse py-4">
-      <div className="h-7 w-48 rounded-lg bg-[#E2E8F0] dark:bg-[#1E293B]" />
+    <div className="space-y-4 py-2">
+      <Skeleton className="h-7 w-48" />
       <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {[1, 2, 3, 4].map((i) => (
-          <div
-            key={i}
-            className="h-24 rounded-xl bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B]"
-          />
+          <Skeleton key={i} className="h-24" />
         ))}
       </div>
     </div>
@@ -70,7 +78,30 @@ function ViewFallback() {
 }
 
 function LaunchpadRouter() {
-  const { view } = useApp();
+  const { view, session, authStatus, authError, refreshAll } = useApp();
+
+  // Never flash the logged-out landing page or any protected workspace while verifying HttpOnly session cookie
+  if (authStatus === 'loading' && view !== 'auth') {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[var(--lp-bg)]">
+        <LoadingIndicator label="Restoring your session..." />
+      </div>
+    );
+  }
+
+  if (authStatus === 'error' && view !== 'auth') {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[var(--lp-bg)] px-4">
+        <div className="max-w-sm w-full">
+          <ErrorState
+            title="Connection issue"
+            message={authError || 'Could not verify your session right now.'}
+            onRetry={() => void refreshAll()}
+          />
+        </div>
+      </div>
+    );
+  }
 
   if (view === 'landing') {
     return <LandingPage />;
@@ -80,30 +111,47 @@ function LaunchpadRouter() {
     return <AuthView />;
   }
 
+  // Hard render guard: NEVER render any protected workspace without an authenticated session
+  if (!session) {
+    return <AuthView />;
+  }
+
   if (view === 'onboarding') {
     return (
-      <Suspense fallback={<div className="min-h-screen bg-[#F8FAFC] dark:bg-[#0B0F19]" />}>
+      <Suspense fallback={<div className="min-h-screen bg-[var(--lp-bg)]" />}>
         <OnboardingView />
       </Suspense>
     );
   }
 
+  const role = session.user.role;
+  const effectiveView =
+    view === 'admin' && role !== 'admin'
+      ? 'dashboard'
+      : view === 'teacher' && role !== 'teacher' && role !== 'admin'
+      ? 'dashboard'
+      : view;
+
   return (
     <AppShell>
       <Suspense fallback={<ViewFallback />}>
-        {view === 'dashboard' && <DashboardView />}
-        {view === 'learn' && <LearnView />}
-        {view === 'sheets' && <SheetsView />}
-        {view === 'problem' && <ProblemDetailView />}
-        {view === 'roadmaps' && <RoadmapsView />}
-        {view === 'practice' && <PracticeView />}
-        {view === 'sql' && <SqlSandboxView />}
-        {view === 'placement' && <PlacementPrepView />}
-        {view === 'academics' && <AcademicsView />}
-        {view === 'assessments' && <AssessmentsView />}
-        {view === 'teacher' && <TeacherPortalView />}
-        {view === 'profile' && <ProfileView />}
-        {view === 'admin' && <AdminView />}
+        {effectiveView === 'dashboard' && <DashboardView />}
+        {effectiveView === 'prephub' && <PrepHubView />}
+        {effectiveView === 'learn' && <LearnView />}
+        {effectiveView === 'sheets' && <SheetsView />}
+        {effectiveView === 'problem' && <ProblemDetailView />}
+        {effectiveView === 'roadmaps' && <RoadmapsView />}
+        {effectiveView === 'planner' && <PlannerView />}
+        {effectiveView === 'practice' && <PracticeView />}
+        {effectiveView === 'sql' && <SqlSandboxView />}
+        {effectiveView === 'placement' && <PlacementPrepView />}
+        {effectiveView === 'academics' && <AcademicsView />}
+        {effectiveView === 'assessments' && <AssessmentsView />}
+        {effectiveView === 'teacher' && <TeacherPortalView />}
+        {effectiveView === 'profile' && <ProfileView />}
+        {effectiveView === 'achievements' && <AchievementsView />}
+        {effectiveView === 'blogs' && <BlogsView />}
+        {effectiveView === 'admin' && <AdminView />}
       </Suspense>
     </AppShell>
   );

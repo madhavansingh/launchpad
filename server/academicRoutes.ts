@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import express, { type Router } from 'express';
 import { z } from 'zod';
 import { prisma } from './db.ts';
+import { wrapAsyncRouter } from './asyncHandler.ts';
 import {
   type AuthenticatedRequest,
   hashSecret,
@@ -30,8 +31,17 @@ async function logAudit(actorId: string, action: string, entityType: string, ent
   }
 }
 
+function isSafeMeetingInfo(info: string): boolean {
+  const trimmed = info.trim();
+  if (!trimmed) return true;
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed)) {
+    return /^https?:\/\//i.test(trimmed);
+  }
+  return true;
+}
+
 export function createAcademicRouter(): Router {
-  const router = express.Router();
+  const router = wrapAsyncRouter(express.Router());
 
   // ==========================================
   // ADMIN ACADEMIC MANAGEMENT
@@ -207,6 +217,40 @@ export function createAcademicRouter(): Router {
     res.status(201).json({ enrollment });
   });
 
+  router.delete('/admin/batches/:batchId/teachers/:teacherId', requireAuth, requireAdmin, async (req: AuthenticatedRequest, res) => {
+    await prisma.batchTeacher.deleteMany({
+      where: { batchId: req.params.batchId, teacherId: req.params.teacherId },
+    });
+    await logAudit(req.authUser!.id, 'UNASSIGN_TEACHER', 'Batch', req.params.batchId, {
+      teacherId: req.params.teacherId,
+    });
+    res.json({ ok: true });
+  });
+
+  router.delete('/admin/batches/:batchId/enroll/:userId', requireAuth, requireAdmin, async (req: AuthenticatedRequest, res) => {
+    await prisma.batchEnrollment.deleteMany({
+      where: { batchId: req.params.batchId, userId: req.params.userId },
+    });
+    await logAudit(req.authUser!.id, 'UNENROLL_STUDENT', 'Batch', req.params.batchId, {
+      userId: req.params.userId,
+    });
+    res.json({ ok: true });
+  });
+
+  router.patch('/admin/batches/:batchId/status', requireAuth, requireAdmin, async (req: AuthenticatedRequest, res) => {
+    const parsed = z.object({ status: z.enum(['ACTIVE', 'ARCHIVED']) }).safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid status.' });
+      return;
+    }
+    const batch = await prisma.batch.update({
+      where: { id: req.params.batchId },
+      data: { status: parsed.data.status },
+    });
+    await logAudit(req.authUser!.id, 'UPDATE_BATCH_STATUS', 'Batch', batch.id, { status: batch.status });
+    res.json({ batch });
+  });
+
   router.get('/admin/analytics', requireAuth, requireAdmin, async (_req, res) => {
     const [totalTeachers, totalStudents, activeBatches, totalAssignments, totalAttendanceRecords, presentRecords] =
       await Promise.all([
@@ -305,6 +349,67 @@ export function createAcademicRouter(): Router {
     });
   });
 
+  router.get('/teacher/batches/:batchId/assignments', requireAuth, requireTeacherOrAdmin, async (req: AuthenticatedRequest, res) => {
+    if (!(await canAccessBatch(req.authUser!.id, req.authUser!.role, req.params.batchId))) {
+      res.status(403).json({ error: 'Forbidden: you are not assigned to this batch.' });
+      return;
+    }
+    const assignments = await prisma.assignment.findMany({
+      where: { batchId: req.params.batchId },
+      include: { _count: { select: { submissions: true } } },
+      orderBy: { createdAt: 'desc' },
+    });
+    res.json({ assignments });
+  });
+
+  router.get('/teacher/batches/:batchId/attendance', requireAuth, requireTeacherOrAdmin, async (req: AuthenticatedRequest, res) => {
+    if (!(await canAccessBatch(req.authUser!.id, req.authUser!.role, req.params.batchId))) {
+      res.status(403).json({ error: 'Forbidden: you are not assigned to this batch.' });
+      return;
+    }
+    const sessions = await prisma.attendanceSession.findMany({
+      where: { batchId: req.params.batchId },
+      include: { records: { select: { status: true } } },
+      orderBy: { sessionDate: 'desc' },
+      take: 30,
+    });
+    res.json({
+      sessions: sessions.map((s) => ({
+        id: s.id,
+        title: s.title,
+        sessionDate: s.sessionDate,
+        total: s.records.length,
+        present: s.records.filter((r) => r.status === 'PRESENT' || r.status === 'LATE').length,
+        absent: s.records.filter((r) => r.status === 'ABSENT').length,
+      })),
+    });
+  });
+
+  router.get('/teacher/batches/:batchId/announcements', requireAuth, requireTeacherOrAdmin, async (req: AuthenticatedRequest, res) => {
+    if (!(await canAccessBatch(req.authUser!.id, req.authUser!.role, req.params.batchId))) {
+      res.status(403).json({ error: 'Forbidden: you are not assigned to this batch.' });
+      return;
+    }
+    const announcements = await prisma.announcement.findMany({
+      where: { batchId: req.params.batchId },
+      include: { _count: { select: { reads: true } } },
+      orderBy: [{ isPinned: 'desc' }, { createdAt: 'desc' }],
+    });
+    res.json({ announcements });
+  });
+
+  router.get('/teacher/batches/:batchId/classroom', requireAuth, requireTeacherOrAdmin, async (req: AuthenticatedRequest, res) => {
+    if (!(await canAccessBatch(req.authUser!.id, req.authUser!.role, req.params.batchId))) {
+      res.status(403).json({ error: 'Forbidden: you are not assigned to this batch.' });
+      return;
+    }
+    const sessions = await prisma.classroomSession.findMany({
+      where: { batchId: req.params.batchId },
+      orderBy: { scheduledAt: 'asc' },
+    });
+    res.json({ sessions });
+  });
+
   router.post('/teacher/batches/:batchId/assignments', requireAuth, requireTeacherOrAdmin, async (req: AuthenticatedRequest, res) => {
     if (!(await canAccessBatch(req.authUser!.id, req.authUser!.role, req.params.batchId))) {
       res.status(403).json({ error: 'Forbidden: you are not assigned to this batch.' });
@@ -378,10 +483,14 @@ export function createAcademicRouter(): Router {
       res.status(403).json({ error: 'Forbidden: you are not assigned to this batch.' });
       return;
     }
+    if (parsed.data.marks > sub.assignment.maxMarks) {
+      res.status(400).json({ error: `Marks cannot exceed max marks (${sub.assignment.maxMarks}).` });
+      return;
+    }
     const graded = await prisma.assignmentSubmission.update({
       where: { id: sub.id },
       data: {
-        marks: Math.min(parsed.data.marks, sub.assignment.maxMarks),
+        marks: parsed.data.marks,
         feedback: parsed.data.feedback,
         status: 'GRADED',
         gradedAt: new Date(),
@@ -415,6 +524,15 @@ export function createAcademicRouter(): Router {
         return;
       }
       seenUsers.add(r.userId);
+    }
+    // Verify all students are actually enrolled in this batch
+    const enrolledRows = await prisma.batchEnrollment.findMany({
+      where: { batchId: req.params.batchId, userId: { in: Array.from(seenUsers) } },
+      select: { userId: true },
+    });
+    if (enrolledRows.length !== seenUsers.size) {
+      res.status(400).json({ error: 'Attendance records must belong to students enrolled in this batch.' });
+      return;
     }
     const session = await prisma.$transaction(async (tx) => {
       const s = await tx.attendanceSession.create({
@@ -482,6 +600,10 @@ export function createAcademicRouter(): Router {
       res.status(400).json({ error: 'Invalid classroom session payload.' });
       return;
     }
+    if (!isSafeMeetingInfo(parsed.data.meetingInfo)) {
+      res.status(400).json({ error: 'Meeting link must use https:// or http:// (or plain room text).' });
+      return;
+    }
     const session = await prisma.classroomSession.create({
       data: {
         id: `cls-${crypto.randomUUID().slice(0, 8)}`,
@@ -546,6 +668,13 @@ export function createAcademicRouter(): Router {
       res.status(403).json({ error: 'Forbidden: you are not enrolled in this batch.' });
       return;
     }
+    const existingSub = await prisma.assignmentSubmission.findUnique({
+      where: { assignmentId_userId: { assignmentId: asgn.id, userId: req.authUser!.id } },
+    });
+    if (existingSub?.status === 'GRADED') {
+      res.status(409).json({ error: 'This assignment has already been graded and cannot be overwritten.' });
+      return;
+    }
     const isLate = asgn.dueAt ? new Date() > asgn.dueAt : false;
     const submission = await prisma.assignmentSubmission.upsert({
       where: { assignmentId_userId: { assignmentId: asgn.id, userId: req.authUser!.id } },
@@ -601,10 +730,27 @@ export function createAcademicRouter(): Router {
   });
 
   router.post('/student/announcements/:id/read', requireAuth, async (req: AuthenticatedRequest, res) => {
+    const ann = await prisma.announcement.findUnique({
+      where: { id: req.params.id },
+      select: { id: true, batchId: true },
+    });
+    if (!ann) {
+      res.status(404).json({ error: 'Announcement not found.' });
+      return;
+    }
+    if (ann.batchId) {
+      const enrolled = await prisma.batchEnrollment.findUnique({
+        where: { batchId_userId: { batchId: ann.batchId, userId: req.authUser!.id } },
+      });
+      if (!enrolled && req.authUser!.role === 'student') {
+        res.status(403).json({ error: 'Forbidden: announcement belongs to another batch.' });
+        return;
+      }
+    }
     await prisma.announcementRead.upsert({
-      where: { announcementId_userId: { announcementId: req.params.id, userId: req.authUser!.id } },
+      where: { announcementId_userId: { announcementId: ann.id, userId: req.authUser!.id } },
       update: {},
-      create: { announcementId: req.params.id, userId: req.authUser!.id },
+      create: { announcementId: ann.id, userId: req.authUser!.id },
     });
     res.json({ ok: true });
   });

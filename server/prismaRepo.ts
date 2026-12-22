@@ -83,25 +83,37 @@ export async function dbRevokeSession(tokenHash: string) {
 }
 
 export async function dbGetCatalog(userId?: string) {
-  const [sheets, topics, problems] = await Promise.all([
+  // Batch <= 2 concurrent Prisma queries to protect Supabase Session Pooler (pool_size: 15)
+  const [sheets, topics] = await Promise.all([
     prisma.sheet.findMany({ orderBy: { createdAt: 'asc' } }),
     prisma.sheetTopic.findMany({ orderBy: { orderIndex: 'asc' } }),
-    prisma.problem.findMany({
-      include: { examples: true, sheetMappings: true },
-      orderBy: { title: 'asc' },
-    }),
   ]);
+  const problems = await prisma.problem.findMany({
+    include: { examples: true, sheetMappings: true },
+    orderBy: { title: 'asc' },
+  });
 
   const userProgress: Record<string, unknown> = {};
   const userBookmarks: string[] = [];
   const userNotes: Record<string, unknown> = {};
+  const userRoadmapProgress: Record<string, string[]> = {};
 
   if (userId) {
-    const [progs, bms, notes] = await Promise.all([
+    const [progs, bms] = await Promise.all([
       prisma.userProblemProgress.findMany({ where: { userId } }),
       prisma.userBookmark.findMany({ where: { userId } }),
-      prisma.problemNote.findMany({ where: { userId } }),
     ]);
+    const [notes, rmProgs] = await Promise.all([
+      prisma.problemNote.findMany({ where: { userId } }),
+      prisma.userRoadmapModuleProgress.findMany({
+        where: { userId, completed: true },
+        select: { roadmapId: true, moduleId: true },
+      }),
+    ]);
+    for (const rp of rmProgs) {
+      if (!userRoadmapProgress[rp.roadmapId]) userRoadmapProgress[rp.roadmapId] = [];
+      userRoadmapProgress[rp.roadmapId].push(rp.moduleId);
+    }
     for (const p of progs) {
       userProgress[p.problemId] = {
         userId: p.userId,
@@ -185,6 +197,7 @@ export async function dbGetCatalog(userId?: string) {
     userProgress,
     userBookmarks,
     userNotes,
+    userRoadmapProgress,
   };
 }
 
@@ -299,7 +312,8 @@ export async function dbGetGuides(params: { q?: string; subjectId?: string; page
       : {}),
   };
 
-  const [items, total, allTotal, subjectRows] = await Promise.all([
+  // Batch <= 2 concurrent Prisma queries to protect Supabase Session Pooler (pool_size: 15)
+  const [items, total] = await Promise.all([
     prisma.lesson.findMany({
       where,
       include: { module: true, source: true },
@@ -308,6 +322,8 @@ export async function dbGetGuides(params: { q?: string; subjectId?: string; page
       take: limit,
     }),
     prisma.lesson.count({ where }),
+  ]);
+  const [allTotal, subjectRows] = await Promise.all([
     prisma.lesson.count({ where: { origin: 'OPEN_LICENSED', status: 'PUBLISHED' } }),
     prisma.module.findMany({
       where: { lessons: { some: { origin: 'OPEN_LICENSED', status: 'PUBLISHED' } } },
@@ -335,6 +351,8 @@ export async function dbGetGuides(params: { q?: string; subjectId?: string; page
     subjects: subjectRows.map((r) => r.subjectId).sort(),
   };
 }
+
+let aptCategoriesCache: { categories: string[]; ts: number } | null = null;
 
 export async function dbGetAptitude(params: {
   q?: string;
@@ -364,7 +382,8 @@ export async function dbGetAptitude(params: {
       : {}),
   };
 
-  const [items, total, topicRows] = await Promise.all([
+  // Batch <= 2 concurrent Prisma queries to protect Supabase Session Pooler (pool_size: 15)
+  const [items, total] = await Promise.all([
     prisma.question.findMany({
       where,
       include: { source: true },
@@ -373,13 +392,21 @@ export async function dbGetAptitude(params: {
       take: limit,
     }),
     prisma.question.count({ where }),
-    prisma.question.findMany({
+  ]);
+
+  const now = Date.now();
+  if (!aptCategoriesCache || now - aptCategoriesCache.ts > 300_000) {
+    const topicRows = await prisma.question.findMany({
       where: { questionType: 'APTITUDE_QA', status: 'PUBLISHED' },
       select: { topic: true },
       distinct: ['topic'],
       orderBy: { topic: 'asc' },
-    }),
-  ]);
+    });
+    aptCategoriesCache = {
+      categories: topicRows.map((t) => t.topic),
+      ts: now,
+    };
+  }
 
   return {
     items: items.map((item) => ({
@@ -397,7 +424,7 @@ export async function dbGetAptitude(params: {
     page,
     limit,
     totalPages: Math.max(1, Math.ceil(total / limit)),
-    categories: topicRows.map((t) => t.topic),
+    categories: aptCategoriesCache.categories,
     attribution: 'CSE-Aptitude-Test-Practice-Hub — Copyright (c) 2025 rohanmistry231 (MIT License)',
   };
 }
