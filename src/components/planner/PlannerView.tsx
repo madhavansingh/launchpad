@@ -36,7 +36,7 @@ interface PlannerTask {
   area: PlanArea;
   title: string;
   minutes: number;
-  targetView: 'learn' | 'sheets' | 'roadmaps' | 'practice' | 'sql' | 'placement' | 'assessments';
+  targetView: 'paths' | 'learn' | 'sheets' | 'roadmaps' | 'practice' | 'sql' | 'placement' | 'assessments';
   status: TaskStatus;
   completedAt?: string | null;
 }

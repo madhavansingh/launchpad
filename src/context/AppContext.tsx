@@ -19,6 +19,7 @@ export type AppView =
   | 'onboarding'
   | 'dashboard'
   | 'prephub'
+  | 'paths'
   | 'learn'
   | 'sheets'
   | 'problem'
@@ -46,6 +47,8 @@ interface NavigateOptions {
   problemSlug?: string;
   roadmapId?: string;
   courseId?: string;
+  pathSlug?: string;
+  pathLessonId?: string;
   authMode?: 'login' | 'register';
 }
 
@@ -59,6 +62,8 @@ interface AppContextValue {
   activeSheetId: string;
   activeProblemSlug: string;
   activeRoadmapId: string;
+  activePathSlug: string | null;
+  activePathLessonId: string | null;
   navigate: (nextView: AppView, opts?: NavigateOptions) => void;
   session: AuthSessionUser | null;
   authLoading: boolean;
@@ -111,6 +116,7 @@ const KNOWN_VIEWS: ReadonlySet<AppView> = new Set<AppView>([
   'onboarding',
   'dashboard',
   'prephub',
+  'paths',
   'learn',
   'sheets',
   'problem',
@@ -138,6 +144,8 @@ export interface ParsedRoute {
   sheetId?: string;
   roadmapId?: string;
   courseId?: string;
+  pathSlug?: string;
+  pathLessonId?: string;
 }
 
 function parseUrlRoute(pathname: string): ParsedRoute {
@@ -151,6 +159,11 @@ function parseUrlRoute(pathname: string): ParsedRoute {
   }
   if (parts[0] === 'prep' && !parts[1]) return { view: 'prephub' };
   if (parts[0] === 'aptitude' && !parts[1]) return { view: 'learn' };
+  if (parts[0] === 'paths') {
+    if (parts[1] && parts[2]) return { view: 'paths', pathSlug: parts[1], pathLessonId: parts[2] };
+    if (parts[1]) return { view: 'paths', pathSlug: parts[1] };
+    return { view: 'paths' };
+  }
   if (parts[0] === 'problems' && parts[1]) return { view: 'problem', problemSlug: parts[1] };
   if (parts[0] === 'sheets' && parts[1]) return { view: 'sheets', sheetId: parts[1] };
   if (parts[0] === 'roadmaps' && parts[1]) return { view: 'roadmaps', roadmapId: parts[1] };
@@ -162,9 +175,15 @@ function buildUrlPath(
   view: AppView,
   problemSlug?: string,
   sheetId?: string,
-  roadmapId?: string
+  roadmapId?: string,
+  pathSlug?: string,
+  pathLessonId?: string
 ): string {
   if (view === 'landing') return '/';
+  if (view === 'paths' && pathSlug && pathLessonId) {
+    return `/paths/${encodeURIComponent(pathSlug)}/${encodeURIComponent(pathLessonId)}`;
+  }
+  if (view === 'paths' && pathSlug) return `/paths/${encodeURIComponent(pathSlug)}`;
   if (view === 'problem' && problemSlug) return `/problems/${encodeURIComponent(problemSlug)}`;
   if (view === 'sheets' && sheetId) return `/sheets/${encodeURIComponent(sheetId)}`;
   if (view === 'roadmaps' && roadmapId) return `/roadmaps/${encodeURIComponent(roadmapId)}`;
@@ -185,7 +204,7 @@ export function sanitizeReturnPath(raw: string | null | undefined): string | nul
     if (url.origin !== 'https://launchpad.local') return null;
     const parsed = parseUrlRoute(url.pathname);
     if (!parsed.view || PUBLIC_VIEWS.has(parsed.view) || parsed.view === 'onboarding') return null;
-    const canonical = buildUrlPath(parsed.view, parsed.problemSlug, parsed.sheetId, parsed.roadmapId);
+    const canonical = buildUrlPath(parsed.view, parsed.problemSlug, parsed.sheetId, parsed.roadmapId, parsed.pathSlug, parsed.pathLessonId);
     const course = url.searchParams.get('course');
     if (parsed.view === 'learn' && course && SAFE_COURSE_ID_RE.test(course)) {
       return `${canonical}?course=${encodeURIComponent(course)}`;
@@ -279,6 +298,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [activeSheetId, setActiveSheetId] = useState<string>('sheet-launchpad-core');
   const [activeProblemSlug, setActiveProblemSlug] = useState<string>('pair-sum-indices');
   const [activeRoadmapId, setActiveRoadmapId] = useState<string>('rm-launchpad-dsa');
+  const [activePathSlug, setActivePathSlug] = useState<string | null>(null);
+  const [activePathLessonId, setActivePathLessonId] = useState<string | null>(null);
 
   const [session, setSession] = useState<AuthSessionUser | null>(null);
   const [authLoading, setAuthLoading] = useState<boolean>(true);
@@ -478,6 +499,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const savedSheet = urlRoute.sheetId || window.sessionStorage.getItem('launchpad_last_sheet');
         if (savedSheet && !storedReturn) setActiveSheetId(savedSheet);
         if (urlRoute.roadmapId) setActiveRoadmapId(urlRoute.roadmapId);
+        if (urlRoute.pathSlug) setActivePathSlug(urlRoute.pathSlug);
+        if (urlRoute.pathLessonId) setActivePathLessonId(urlRoute.pathLessonId);
       } catch {
         // ignore storage errors
       }
@@ -559,7 +582,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const qs = window.location.search;
       // Do not disturb active OAuth redirect query parameters
       if (!qs.includes('auth_success') && !qs.includes('auth_error') && !qs.includes('auth_code')) {
-        const baseTarget = buildUrlPath(view, activeProblemSlug, activeSheetId, activeRoadmapId);
+        const baseTarget = buildUrlPath(
+          view,
+          activeProblemSlug,
+          activeSheetId,
+          activeRoadmapId,
+          activePathSlug ?? undefined,
+          activePathLessonId ?? undefined
+        );
         const safePending = view === 'auth' ? sanitizeReturnPath(pendingReturnPath) : null;
         const targetUrl =
           view === 'auth' && safePending
@@ -576,7 +606,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }
       }
     }
-  }, [view, activeProblemSlug, activeSheetId, activeRoadmapId, authStatus, pendingReturnPath]);
+  }, [view, activeProblemSlug, activeSheetId, activeRoadmapId, activePathSlug, activePathLessonId, authStatus, pendingReturnPath]);
 
   // Browser Back / Forward navigation support (auth-gated)
   useEffect(() => {
@@ -586,6 +616,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (parsed.problemSlug) setActiveProblemSlug(parsed.problemSlug);
       if (parsed.sheetId) setActiveSheetId(parsed.sheetId);
       if (parsed.roadmapId) setActiveRoadmapId(parsed.roadmapId);
+      setActivePathSlug(parsed.pathSlug || null);
+      setActivePathLessonId(parsed.pathLessonId || null);
       const next: AppView =
         parsed.view ||
         (session
@@ -617,7 +649,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       // STRICT AUTH GATE: every workspace view requires authentication
       if (!PUBLIC_VIEWS.has(nextView) && !session && !authLoading) {
-        const basePath = buildUrlPath(nextView, opts?.problemSlug, opts?.sheetId, opts?.roadmapId);
+        const basePath = buildUrlPath(
+          nextView,
+          opts?.problemSlug,
+          opts?.sheetId,
+          opts?.roadmapId,
+          opts?.pathSlug,
+          opts?.pathLessonId
+        );
         const rawTarget =
           nextView === 'learn' && opts?.courseId && SAFE_COURSE_ID_RE.test(opts.courseId)
             ? `${basePath}?course=${encodeURIComponent(opts.courseId)}`
@@ -635,6 +674,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (opts?.sheetId) setActiveSheetId(opts.sheetId);
       if (opts?.problemSlug) setActiveProblemSlug(opts.problemSlug);
       if (opts?.roadmapId) setActiveRoadmapId(opts.roadmapId);
+      if (nextView === 'paths') {
+        setActivePathSlug(opts?.pathSlug ?? null);
+        setActivePathLessonId(opts?.pathLessonId ?? null);
+      }
       if (opts?.courseId && SAFE_COURSE_ID_RE.test(opts.courseId)) {
         try {
           window.sessionStorage.setItem('launchpad_learn_mode', 'workspace');
@@ -947,6 +990,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         activeSheetId,
         activeProblemSlug,
         activeRoadmapId,
+        activePathSlug,
+        activePathLessonId,
         navigate,
         session,
         authLoading,

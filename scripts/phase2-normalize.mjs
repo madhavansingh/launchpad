@@ -48,6 +48,29 @@ const seenQuestions = new Set();
 let aptDuplicates = 0;
 let aptIncomplete = 0;
 
+const CONTEXT_HEADER_RE =
+  /^\*\*(Table|Bar Graph|Pie Chart|Line Graph|Stacked Bar Graph|Combination Chart|Caselet|Passage|Cloze|Data Set|Dataset|Scenario|Chart|Graph|Figure)\b/i;
+
+function latexToUnicode(s) {
+  let out = s;
+  for (let pass = 0; pass < 3; pass++) {
+    out = out.replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, '($1)/($2)');
+  }
+  return out
+    .replace(/\\sqrt\[3\]\{([^{}]+)\}/g, '∛($1)')
+    .replace(/\\sqrt\{([^{}]+)\}/g, '√($1)')
+    .replace(/\\times/g, '×')
+    .replace(/\\div/g, '÷')
+    .replace(/\\pm/g, '±')
+    .replace(/\\cdot/g, '·')
+    .replace(/\\approx/g, '≈')
+    .replace(/\\neq/g, '≠')
+    .replace(/\\leq|\\le\b/g, '≤')
+    .replace(/\\geq|\\ge\b/g, '≥')
+    .replace(/\\\(|\\\)|\\\[|\\\]/g, '')
+    .trim();
+}
+
 for (const file of fs.readdirSync(APT_DIR).filter((f) => f.endsWith('.md')).sort()) {
   const base = file.replace(/\.md$/, '');
   const [catKey, diffKey] = base.split('-');
@@ -56,6 +79,8 @@ for (const file of fs.readdirSync(APT_DIR).filter((f) => f.endsWith('.md')).sort
   const raw = fs.readFileSync(path.join(APT_DIR, file), 'utf8').replace(/\r\n/g, '\n');
 
   let currentTopic = 'General';
+  let currentContext = '';
+  let currentCtxRange = null;
   const lines = raw.split('\n');
   let i = 0;
   while (i < lines.length) {
@@ -63,34 +88,74 @@ for (const file of fs.readdirSync(APT_DIR).filter((f) => f.endsWith('.md')).sort
     const h2 = line.match(/^##\s+(.+)$/);
     if (h2) {
       currentTopic = h2[1].replace(/[#*]/g, '').trim();
+      currentContext = '';
+      currentCtxRange = null;
       i++;
       continue;
     }
-    const qMatch = line.match(/^\d+\.\s*\*\*Question\*\*:\s*(.+)$/i);
+    if (CONTEXT_HEADER_RE.test(line)) {
+      const blocks = [];
+      let ctxRange = null;
+      while (i < lines.length && CONTEXT_HEADER_RE.test(lines[i].trim())) {
+        const hdr = lines[i].trim();
+        const rng = hdr.match(/Questions?\s+(\d+)\s*[–-]\s*(\d+)/i);
+        if (rng && Number(rng[2]) <= 150) {
+          ctxRange = [Number(rng[1]), Number(rng[2])];
+        }
+        const buf = [hdr];
+        i++;
+        while (i < lines.length) {
+          const ns = lines[i].trim();
+          if (/^\d+\.\s*\*\*Question\*\*:/i.test(ns) || /^##\s+/.test(ns) || CONTEXT_HEADER_RE.test(ns)) break;
+          if (ns || (buf.length > 0 && buf[buf.length - 1] !== '')) buf.push(ns);
+          i++;
+        }
+        while (buf.length > 0 && buf[buf.length - 1] === '') buf.pop();
+        blocks.push(buf.join('\n'));
+      }
+      currentContext = blocks.join('\n\n');
+      currentCtxRange = ctxRange;
+      continue;
+    }
+    const qMatch = line.match(/^(\d+)\.\s*\*\*Question\*\*:\s*(.+)$/i);
     if (qMatch) {
-      const question = qMatch[1].trim();
-      let solutionLines = [];
-      let answer = '';
+      const qNum = Number(qMatch[1]);
+      const qLines = [qMatch[2].trim()];
+      const solutionLines = [];
+      const answerLines = [];
+      let state = 'question';
       i++;
       while (i < lines.length) {
         const l = lines[i].trim();
-        if (/^\d+\.\s*\*\*Question\*\*:/i.test(l) || /^##\s+/.test(l)) break;
-        const aMatch = l.match(/^\*\*Answer\*\*:\s*(.+)$/i);
-        if (aMatch) {
-          answer = aMatch[1].trim();
-        } else if (/^\*\*Solution\*\*:/i.test(l)) {
+        if (/^\d+\.\s*\*\*Question\*\*:/i.test(l) || /^##\s+/.test(l) || CONTEXT_HEADER_RE.test(l)) break;
+        if (/^\*\*Solution\*\*:/i.test(l)) {
+          state = 'solution';
           const rest = l.replace(/^\*\*Solution\*\*:\s*/i, '').trim();
           if (rest) solutionLines.push(rest);
+        } else if (/^\*\*(Answer|Corrected)\*\*:/i.test(l)) {
+          state = 'answer';
+          const rest = l.replace(/^\*\*(Answer|Corrected)\*\*:\s*/i, '').trim();
+          if (rest) answerLines.push(rest);
         } else if (l) {
-          solutionLines.push(l);
+          if (state === 'question') qLines.push(l);
+          else if (state === 'solution') solutionLines.push(l);
+          else answerLines.push(l);
         }
         i++;
       }
-      const solution = solutionLines.join(' ').trim();
+      const ctxApplies = currentContext && (!currentCtxRange || (qNum >= currentCtxRange[0] && qNum <= currentCtxRange[1]));
+      const promptParts = [];
+      if (ctxApplies) promptParts.push(currentContext);
+      promptParts.push(qLines[0]);
+      if (qLines.length > 1) promptParts.push(qLines.slice(1).join('\n'));
+      const question = latexToUnicode(stripExternalLinks(promptParts.join('\n\n')));
+      const solution = latexToUnicode(stripExternalLinks(solutionLines.join('\n')));
+      const answer = latexToUnicode(stripExternalLinks(answerLines.join(' ')));
       if (!question || !answer) {
         aptIncomplete++;
         continue;
       }
+      // Deduplicate on the FULL question (including statements/context/options), never the first line alone
       const normQ = question.toLowerCase().replace(/\s+/g, ' ');
       if (seenQuestions.has(normQ)) {
         aptDuplicates++;
@@ -109,9 +174,9 @@ for (const file of fs.readdirSync(APT_DIR).filter((f) => f.endsWith('.md')).sort
         category,
         topic: currentTopic,
         difficulty,
-        question: stripExternalLinks(question),
-        solution: stripExternalLinks(solution),
-        answer: stripExternalLinks(answer),
+        question,
+        solution,
+        answer,
         source_name: 'CSE-Aptitude-Test-Practice-Hub',
         source_url: 'https://github.com/rohanmistry231/CSE-Aptitude-Test-Practice-Hub',
         license: 'MIT',

@@ -1585,7 +1585,7 @@ export function createApiRouter(): Router {
     area: z.enum(['DSA', 'Programming', 'Core CS', 'SQL', 'Aptitude', 'Placement']),
     title: z.string().trim().min(1).max(140),
     minutes: z.number().int().min(10).max(240),
-    targetView: z.enum(['learn', 'sheets', 'roadmaps', 'practice', 'sql', 'placement', 'assessments']),
+    targetView: z.enum(['paths', 'learn', 'sheets', 'roadmaps', 'practice', 'sql', 'placement', 'assessments']),
     status: z.enum(['pending', 'in_progress', 'completed', 'skipped']),
     completedAt: z.string().nullable().optional(),
   });

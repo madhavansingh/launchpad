@@ -95,6 +95,8 @@ model User {
   auditLogs             AuditLog[]
   oauthAccounts         OAuthAccount[]
   blogPosts             BlogPost[]
+  pathEnrollments       PathEnrollment[]
+  pathLessonProgress    PathLessonProgress[]
 
   @@index([role])
 }
@@ -1008,4 +1010,122 @@ model BlogPost {
   @@index([status, publishedAt])
   @@index([category, status])
   @@index([authorId])
+}
+
+// ==========================================
+// 10. GUIDED LEARNING PATHS & ENROLLMENTS
+// ==========================================
+
+model LearningPath {
+  id                 String        @id
+  slug               String        @unique
+  seriesNumber       Int           @default(0)
+  title              String
+  shortTitle         String        @default("")
+  category           String
+  badge              String?
+  description        String
+  overview           String
+  durationDays       Int           @default(30)
+  estimatedHours     Int           @default(30)
+  level              String
+  language           String        @default("Multi-language")
+  isDayByDay         Boolean       @default(false)
+  prerequisites      String[]      @default([])
+  learningObjectives String[]      @default([])
+  expectedOutcomes   String[]      @default([])
+  completionCriteria String[]      @default([])
+  targetRoles        String[]      @default([])
+  targetGoals        String[]      @default([])
+  recommendedOrder   Int           @default(100)
+  status             ContentStatus @default(DRAFT)
+  featured           Boolean       @default(false)
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+
+  modules     PathModule[]
+  enrollments PathEnrollment[]
+
+  @@index([status, recommendedOrder])
+  @@index([category])
+}
+
+model PathModule {
+  id               String @id
+  pathId           String
+  orderIndex       Int
+  title            String
+  dayRange         String @default("")
+  summary          String @default("")
+  estimatedMinutes Int    @default(180)
+  assessmentNote   String @default("")
+
+  path    LearningPath @relation(fields: [pathId], references: [id], onDelete: Cascade)
+  lessons PathLesson[]
+
+  @@index([pathId, orderIndex])
+}
+
+model PathLesson {
+  id               String        @id
+  moduleId         String
+  orderIndex       Int
+  dayNumber        Int?
+  title            String
+  lessonType       String        @default("LESSON")
+  estimatedMinutes Int           @default(45)
+  objective        String
+  explanation      String
+  keyConcepts      String[]      @default([])
+  examples         Json          @default("[]")
+  practiceTask     String
+  commonMistakes   String[]      @default([])
+  quickRevision    String[]      @default([])
+  completionTask   String
+  sandboxNote      String?
+  resources        Json          @default("[]")
+  refLessonId      String?
+  status           ContentStatus @default(PUBLISHED)
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  module   PathModule           @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  progress PathLessonProgress[]
+
+  @@index([moduleId, orderIndex])
+  @@index([moduleId, dayNumber])
+  @@index([status])
+}
+
+model PathEnrollment {
+  id             String    @id
+  userId         String
+  pathId         String
+  status         String    @default("ACTIVE")
+  enrolledAt     DateTime  @default(now())
+  lastAccessedAt DateTime  @default(now())
+  lastLessonId   String?
+  completedAt    DateTime?
+
+  user User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  path LearningPath @relation(fields: [pathId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, pathId])
+  @@index([userId, status])
+  @@index([pathId])
+}
+
+model PathLessonProgress {
+  userId      String
+  pathId      String
+  lessonId    String
+  completed   Boolean   @default(true)
+  completedAt DateTime?
+  updatedAt   DateTime  @updatedAt
+
+  user   User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lesson PathLesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  @@id([userId, lessonId])
+  @@index([userId, pathId])
 }

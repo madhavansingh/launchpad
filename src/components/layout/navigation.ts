@@ -13,6 +13,7 @@ import {
   LayoutDashboard,
   ListChecks,
   Newspaper,
+  Route,
   ShieldCheck,
   TerminalSquare,
   User,
@@ -27,6 +28,7 @@ export const VIEW_LABELS: Record<AppView, string> = {
   onboarding: 'Setup',
   dashboard: 'Dashboard',
   prephub: 'PrepHub',
+  paths: 'Guided Paths',
   learn: 'Learning Library',
   sheets: 'DSA Sheets',
   problem: 'Problem Studio',
@@ -71,6 +73,7 @@ export const NAV_GROUPS: NavGroupConfig[] = [
     defaultOpen: true,
     items: [
       { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, dataTour: 'dashboard' },
+      { id: 'paths', label: 'Guided Paths', icon: Route, dataTour: 'paths' },
       { id: 'prephub', label: 'PrepHub', icon: Layers, dataTour: 'prephub' },
       { id: 'learn', label: 'Learning Library', icon: BookOpen, dataTour: 'learn' },
       { id: 'placement', label: 'Placement Prep', icon: Briefcase, dataTour: 'placement' },

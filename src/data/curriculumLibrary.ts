@@ -759,7 +759,7 @@ export const SEED_SUBJECTS: Subject[] = [
     title: 'Aptitude & Reasoning',
     category: 'Aptitude',
     description:
-      'Quantitative aptitude, logical reasoning, verbal ability, and data interpretation fundamentals—paired with the 1,742-question MIT Aptitude Bank.',
+      'Quantitative aptitude, logical reasoning, verbal ability, and data interpretation fundamentals—paired with the 1,717 published questions in the MIT Aptitude Bank (25 additional items quarantined in review).',
     level: 'Beginner',
     estimatedHours: 28,
     status: 'PUBLISHED',

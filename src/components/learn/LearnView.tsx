@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
-import { BookOpen, Calculator, Code2, FileText, HelpCircle } from 'lucide-react';
+import { BookOpen, Calculator, Code2, FileText, HelpCircle, Route } from 'lucide-react';
 import { useApp } from '../../context/AppContext.tsx';
 import { apiFetch } from '../../lib/api.ts';
 import type { Subject } from '../../types/launchpad.ts';
-import { ErrorState, PageContainer, PageHeader, Skeleton, Tabs } from '../ui/index.ts';
+import { Button, ErrorState, PageContainer, PageHeader, Skeleton, Tabs } from '../ui/index.ts';
 import { AptitudeLibrary } from './AptitudeLibrary.tsx';
 import { CourseBrowser } from './CourseBrowser.tsx';
 import { GuideLibrary } from './GuideLibrary.tsx';
@@ -38,7 +38,7 @@ export function LearnView() {
     courses: 12,
     guides: 254,
     practice: 67,
-    aptitude: 1742,
+    aptitude: 1717,
     solutions: 2478,
   });
 
@@ -201,6 +201,16 @@ export function LearnView() {
         eyebrow="Learning Library"
         title="Learning Library"
         description="Explore structured courses, technical guides, practice MCQs, aptitude drills and reference solutions."
+        actions={
+          <Button
+            variant="primary"
+            size="sm"
+            leftIcon={<Route className="w-3.5 h-3.5" />}
+            onClick={() => navigate('paths')}
+          >
+            Guided Learning Paths
+          </Button>
+        }
       />
 
       {/* Tab Navigation — lazy-mounts ONLY the active content tab (zero unnecessary DB bursts) */}

@@ -134,7 +134,7 @@ export function PlacementPrepView() {
             <ArrowUpRight className="w-3.5 h-3.5 text-[var(--lp-text-muted)]" />
           </div>
           <div className="text-sm font-semibold text-[var(--lp-text)]">Aptitude Bank</div>
-          <div className="text-[11px] text-[var(--lp-text-subtle)]">1,742 searchable Q&amp;As</div>
+          <div className="text-[11px] text-[var(--lp-text-subtle)]">1,717 published Q&amp;As</div>
         </button>
         <button
           type="button"
@@ -324,7 +324,7 @@ export function PlacementPrepView() {
                 {answeredCount > 0 ? ` · ${correctCount} correct` : ''}
               </div>
               <p className="text-xs text-[var(--lp-text-subtle)]">
-                Client-side practice only. For full practice, use the 1,742-question Aptitude Bank.
+                Client-side practice only. For full practice, use the 1,717-question Aptitude Bank.
               </p>
             </div>
             <div className="flex items-center gap-2 shrink-0">

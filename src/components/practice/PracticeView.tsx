@@ -82,7 +82,7 @@ export function PracticeView() {
   const [overviewCounts, setOverviewCounts] = useState<{
     aptitude: number;
     solutions: number;
-  }>({ aptitude: 1742, solutions: 2478 });
+  }>({ aptitude: 1717, solutions: 2478 });
 
   useEffect(() => {
     const t = setTimeout(() => {

@@ -29,6 +29,7 @@ import {
   Tabs,
 } from '../ui/index.ts';
 import { AdminAcademicsTab } from './AdminAcademicsTab.tsx';
+import { AdminPathsTab } from './AdminPathsTab.tsx';
 
 interface AdminAnalytics {
   totalUsers: number;
@@ -106,6 +107,7 @@ interface AuditLogRow {
 type AdminTab =
   | 'overview'
   | 'content'
+  | 'paths'
   | 'problems'
   | 'sheets'
   | 'academics'
@@ -348,6 +350,7 @@ export function AdminView() {
         items={[
           { id: 'overview', label: 'Overview' },
           { id: 'content', label: 'Content', count: analytics?.inReviewLessons || undefined },
+          { id: 'paths', label: 'Paths' },
           { id: 'problems', label: 'Problems', count: problems.length },
           { id: 'sheets', label: 'Sheets' },
           { id: 'academics', label: 'Academics' },
@@ -899,6 +902,7 @@ export function AdminView() {
       )}
 
       {tab === 'academics' && <AdminAcademicsTab />}
+      {tab === 'paths' && <AdminPathsTab />}
 
       {tab === 'assessments' && (
         <div className="rounded-[var(--lp-radius-lg)] border border-[var(--lp-border)] bg-[var(--lp-surface-1)] overflow-hidden">

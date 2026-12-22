@@ -151,9 +151,9 @@ export function RoadmapsView() {
                         variant="ghost"
                         size="sm"
                         rightIcon={<ArrowRight className="w-3.5 h-3.5" />}
-                        onClick={() => navigate('learn')}
+                        onClick={() => navigate('paths')}
                       >
-                        Open Library
+                        Open Guided Paths
                       </Button>
                     </div>
                   )}

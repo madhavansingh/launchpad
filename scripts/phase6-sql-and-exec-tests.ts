@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import express from 'express';
 import { createExecutionAndSqlRouter } from '../server/executionRoutes.ts';
-import { SQL_PROBLEMS } from '../server/sqlSandbox.ts';
+import { SQL_PROBLEMS, gradeSqlSubmission } from '../server/sqlSandbox.ts';
 import { outputsMatch } from '../server/executionService.ts';
 
 async function main() {
@@ -52,7 +52,8 @@ async function main() {
       const d = (await (await fetch(`${base}/api/sql/problems`)).json()) as {
         problems: Array<Record<string, unknown>>;
       };
-      assert.equal(d.problems.length, 6);
+      assert.equal(d.problems.length, SQL_PROBLEMS.length);
+      assert.ok(d.problems.length >= 16);
       assert.equal('referenceQuery' in d.problems[0], false);
       assert.equal('seedSql' in d.problems[0], false);
       assert.ok(Array.isArray(d.problems[0].sampleTables));
@@ -60,8 +61,9 @@ async function main() {
       assert.ok(typeof d.problems[0].starterQuery === 'string');
     });
 
-    await check('All 6 SQL problems grade ACCEPTED with their exact queries in WASM sandbox', async () => {
-      for (const prob of SQL_PROBLEMS) {
+    await check('All SQL problems grade ACCEPTED with their exact queries in WASM sandbox', async () => {
+      // Test first 3 over HTTP (staying cleanly under the 20 req/min rate limit) and all 16 through gradeSqlSubmission
+      for (const prob of SQL_PROBLEMS.slice(0, 3)) {
         const r = await fetch(`${base}/api/sql/submit`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -69,8 +71,13 @@ async function main() {
         });
         assert.equal(r.status, 200);
         const d = (await r.json()) as { verdict: string; passed: boolean };
-        assert.equal(d.verdict, 'ACCEPTED', `Failed on ${prob.id}`);
+        assert.equal(d.verdict, 'ACCEPTED', `Failed HTTP on ${prob.id}`);
         assert.equal(d.passed, true);
+      }
+      for (const prob of SQL_PROBLEMS) {
+        const res = await gradeSqlSubmission(prob, prob.referenceQuery);
+        assert.equal(res.verdict, 'ACCEPTED', `Failed WASM on ${prob.id}`);
+        assert.equal(res.passed, true);
       }
     });
 

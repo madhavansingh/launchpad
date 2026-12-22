@@ -49,7 +49,7 @@ Preparing for campus placements typically splits students across disconnected ta
 > **Status labels:** **Verified** = verified end-to-end locally against live Supabase PostgreSQL · **External handoff** = intentionally routes out without automated verification · **Not provisioned** = infrastructure not currently deployed.
 
 ### 1. Learn
-- **Learning Library (`src/components/learn/`)** — Modular 5-tab library separating course discovery from lesson reading (`12` courses, `254` guides & notes, `67` practice MCQs, `1,742` aptitude questions, `2,478` Solution Library entries backed by Supabase PostgreSQL). *(Verified)*
+- **Learning Library (`src/components/learn/`)** — Modular 5-tab library separating course discovery from lesson reading (`12` courses, `254` guides & notes, `67` practice MCQs, `1,717` published aptitude questions / `25` in review, `2,478` Solution Library entries backed by Supabase PostgreSQL). *(Verified)*
 - **Solution Library** — Searchable, paginated reference solutions grouped by topic, language, repository source, and multi-language availability. *(Verified)*
 - **Core CS & Blogs** — XSS-safe Markdown article reader/composer with category filtering, Table of Contents, drafts, and admin moderation (`IN_REVIEW` enforcement for non-admins). *(Verified)*
 
@@ -57,7 +57,7 @@ Preparing for campus placements typically splits students across disconnected ta
 - **Practice Arena & Problem Studio** — Filterable problem catalog (`15` coding problems), resizable split-pane coding workspace (mobile `Problem | Code | Notes` tabs), zero-dependency code editor, per-language draft persistence, editorial reveal, bookmarks, and private notes. *(Verified)*
 - **C++ / Java / Python Execution** — **External handoff** via Programiz (`Copy Code & Open Compiler` / `Open External Compiler`). Launchpad does **not** currently run a live Judge0 server and does not claim automated verdicts for external runs.
 - **SQL Sandbox (`sql.js` WebAssembly)** — `6` interactive SQL exercises running inside ephemeral in-memory WASM SQLite instances completely disconnected from PostgreSQL, with schema previews, hints, strict read-only validation, and automated output grading. *(Verified)*
-- **Aptitude Bank** — Category-filtered quantitative, logical, and verbal bank (`1,742` questions) with `Study Mode` and `Drill Self-Check` plus cached topic metadata. *(Verified)*
+- **Aptitude Bank** — Category-filtered quantitative, logical, verbal, and data-interpretation bank (`1,717` published questions; `25` defective upstream items quarantined in `IN_REVIEW`) with structured Data Sufficiency statement cards, table/passage context blocks, `Study Mode`, and `Drill Self-Check`. *(Verified)*
 
 ### 3. Prepare
 - **PrepHub** — Unified preparation launchpad connecting pinned subjects, active lessons, practice targets, and quick jumps. *(Verified)*

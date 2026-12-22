@@ -35,7 +35,18 @@ export function SolutionLibrary({
   const [totalPages, setTotalPages] = useState(1);
   const [query, setQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
-  const [topic, setTopic] = useState('All');
+  const [topic, setTopic] = useState(() => {
+    try {
+      const saved = window.sessionStorage.getItem('launchpad_sol_topic');
+      if (saved) {
+        window.sessionStorage.removeItem('launchpad_sol_topic');
+        return saved;
+      }
+    } catch {
+      // ignore
+    }
+    return 'All';
+  });
   const [lang, setLang] = useState('All');
   const [multiOnly, setMultiOnly] = useState(false);
   const [page, setPage] = useState(1);

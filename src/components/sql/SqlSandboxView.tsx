@@ -101,7 +101,16 @@ export function SqlSandboxView() {
         }
         setQueries((prev) => ({ ...initialQueries, ...prev }));
         if (res.problems[0]) {
-          setActiveId((prev) => prev || res.problems[0].id);
+          let handoff: string | null = null;
+          try {
+            handoff = window.sessionStorage.getItem('launchpad_sql_problem');
+            if (handoff) window.sessionStorage.removeItem('launchpad_sql_problem');
+          } catch {
+            // ignore
+          }
+          const matched = handoff ? res.problems.find((p) => p.id === handoff) : null;
+          setActiveId((prev) => matched?.id || prev || res.problems[0].id);
+          if (matched) setMobilePane('workspace');
         }
       })
       .catch((err) => {

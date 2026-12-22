@@ -39,6 +39,7 @@ import {
   Skeleton,
 } from '../ui/index.ts';
 import type { AuthSessionUser, DashboardStats, DashboardSubjectSummary } from '../../types/launchpad.ts';
+import { StartHereSection } from './StartHereSection.tsx';
 
 function getGreeting(name: string): string {
   const hour = new Date().getHours();
@@ -558,6 +559,9 @@ function StudentDashboardContent({
 
   return (
     <div className="space-y-8">
+      {/* Guided Learning Paths — Start Here & Today's Study Focus */}
+      <StartHereSection />
+
       {/* Compact Progress Summary Strip (no oversized cards) */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-px bg-[var(--lp-divider)] border border-[var(--lp-divider)] rounded-[var(--lp-radius-lg)] overflow-hidden">
         <div className="p-4 bg-[var(--lp-surface-1)] space-y-1">

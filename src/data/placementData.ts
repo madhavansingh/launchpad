@@ -148,7 +148,7 @@ export const APTITUDE_QUIZ: AptitudeQuestion[] = [
     id: 'quiz-os-1',
     category: 'Operating Systems',
     question: 'Which scheduling algorithm can cause starvation for long CPU-burst processes?',
-    options: ['First-Come, First-Served', 'Round Robin', 'Shortest Job First', 'FIFO'],
+    options: ['First-Come, First-Served', 'Round Robin', 'Shortest Job First', 'Highest Response Ratio Next'],
     correctIndex: 2,
     explanation: 'Shortest Job First (SJF) repeatedly prioritizes shorter jobs, potentially starving longer ones.',
   },

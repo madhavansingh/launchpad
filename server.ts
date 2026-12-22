@@ -9,6 +9,7 @@ import { createExecutionAndSqlRouter } from './server/executionRoutes.ts';
 import { createGoogleAuthRouter } from './server/googleAuthRoutes.ts';
 import { createBlogRouter } from './server/blogRoutes.ts';
 import { createAdminCrudRouter } from './server/adminRoutes.ts';
+import { createLearningPathRouter } from './server/learningPathRoutes.ts';
 
 function resolveAllowedOrigins(): string[] {
   const raw = (process.env.CORS_ORIGIN || process.env.APP_URL || '').trim();
@@ -47,6 +48,7 @@ async function startServer() {
   app.use('/api/auth', createGoogleAuthRouter());
   app.use('/api', createAdminCrudRouter());
   app.use('/api', createBlogRouter());
+  app.use('/api', createLearningPathRouter());
   app.use('/api', createApiRouter());
   app.use('/api/academic', createAcademicRouter());
   app.use('/api/assessments', createAssessmentRouter());

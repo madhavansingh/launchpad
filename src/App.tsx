@@ -21,6 +21,9 @@ const PrepHubView = lazy(() =>
 const LearnView = lazy(() =>
   import('./components/learn/LearnView.tsx').then((m) => ({ default: m.LearnView }))
 );
+const LearningPathsView = lazy(() =>
+  import('./components/paths/LearningPathsView.tsx').then((m) => ({ default: m.LearningPathsView }))
+);
 const SheetsView = lazy(() =>
   import('./components/sheets/SheetsView.tsx').then((m) => ({ default: m.SheetsView }))
 );
@@ -137,6 +140,7 @@ function LaunchpadRouter() {
       <Suspense fallback={<ViewFallback />}>
         {effectiveView === 'dashboard' && <DashboardView />}
         {effectiveView === 'prephub' && <PrepHubView />}
+        {effectiveView === 'paths' && <LearningPathsView />}
         {effectiveView === 'learn' && <LearnView />}
         {effectiveView === 'sheets' && <SheetsView />}
         {effectiveView === 'problem' && <ProblemDetailView />}

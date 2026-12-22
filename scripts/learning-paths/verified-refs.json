@@ -1,0 +1,1591 @@
+{
+  "lessonsBySubject": {
+    "subj-aptitude": [
+      {
+        "id": "les-apt-ratios",
+        "title": "Percentages, Ratios & Time-Speed-Distance"
+      }
+    ],
+    "subj-cn": [
+      {
+        "id": "csf-cn-arp",
+        "title": "ARP"
+      },
+      {
+        "id": "csf-cn-cdn",
+        "title": "CDN"
+      },
+      {
+        "id": "csf-cn-cookies-vs-sessions",
+        "title": "Cookies Vs Sessions"
+      },
+      {
+        "id": "csf-cn-cryptography-basics",
+        "title": "Cryptography Basics"
+      },
+      {
+        "id": "csf-cn-dhcp",
+        "title": "DHCP Process"
+      },
+      {
+        "id": "csf-cn-dns",
+        "title": "DNS (Domain Name System)"
+      },
+      {
+        "id": "csf-cn-email-protocols",
+        "title": "Email Protocols"
+      },
+      {
+        "id": "csf-cn-error-detection",
+        "title": "Error Detection Methods"
+      },
+      {
+        "id": "csf-cn-firewalls",
+        "title": "Firewalls"
+      },
+      {
+        "id": "csf-cn-flow-control",
+        "title": "Flow Control Mechanisms"
+      },
+      {
+        "id": "csf-cn-ftp",
+        "title": "FTP Modes"
+      },
+      {
+        "id": "csf-cn-http-https",
+        "title": "HTTP/HTTPS"
+      },
+      {
+        "id": "csf-cn-hub-switch-router",
+        "title": "Hub Vs Switch Vs Router"
+      },
+      {
+        "id": "csf-cn-ip-addressing",
+        "title": "IP Addressing (DETAILED)"
+      },
+      {
+        "id": "csf-cn-lan-vs-wan",
+        "title": "LAN Vs WAN"
+      },
+      {
+        "id": "csf-cn-latency-bandwidth-throughput",
+        "title": "Latency, Bandwidth, Throughput"
+      },
+      {
+        "id": "csf-cn-load-balancing",
+        "title": "Load Balancing"
+      },
+      {
+        "id": "csf-cn-mac-protocols",
+        "title": "MAC Protocols (CSMA/CD, CSMA/CA)"
+      },
+      {
+        "id": "csf-cn-nat",
+        "title": "NAT Working"
+      },
+      {
+        "id": "csf-cn-network-commands",
+        "title": "Network Commands"
+      },
+      {
+        "id": "csf-cn-network-topologies",
+        "title": "Network Topologies"
+      },
+      {
+        "id": "csf-cn-osi-model",
+        "title": "OSI Model"
+      },
+      {
+        "id": "csf-cn-port-numbers",
+        "title": "Port Numbers"
+      },
+      {
+        "id": "csf-cn-protocol-stack-encapsulation",
+        "title": "Protocol Stack & Encapsulation"
+      },
+      {
+        "id": "csf-cn-rest-api",
+        "title": "REST API Principles"
+      },
+      {
+        "id": "csf-cn-routing-algorithms-protocols",
+        "title": "Routing Algorithms & Protocols"
+      },
+      {
+        "id": "csf-cn-socket-programming",
+        "title": "Socket Programming (DETAILED)"
+      },
+      {
+        "id": "csf-cn-ssl-tls",
+        "title": "SSL/TLS Handshake"
+      },
+      {
+        "id": "csf-cn-subnetting-cidr",
+        "title": "Subnetting & CIDR (DETAILED)"
+      },
+      {
+        "id": "csf-cn-tcp-flow-congestion",
+        "title": "TCP Flow & Congestion Control"
+      },
+      {
+        "id": "csf-cn-tcp-handshake-termination",
+        "title": "TCP 3-Way Handshake & 4-Way Termination"
+      },
+      {
+        "id": "csf-cn-tcp-ip-model",
+        "title": "TCP/IP Model"
+      },
+      {
+        "id": "csf-cn-tcp-vs-udp",
+        "title": "TCP Vs UDP"
+      },
+      {
+        "id": "csf-cn-transmission-media",
+        "title": "Transmission Media"
+      },
+      {
+        "id": "csf-cn-vpn",
+        "title": "VPN Basics"
+      },
+      {
+        "id": "les-cs-cn",
+        "title": "TCP/UDP, DNS, HTTP/HTTPS & TLS"
+      }
+    ],
+    "subj-cpp": [
+      {
+        "id": "les-cpp-pointers",
+        "title": "Pointers, References & Smart Pointers"
+      },
+      {
+        "id": "les-lang-cpp",
+        "title": "C++ STL Essentials & Fast I/O"
+      }
+    ],
+    "subj-dbms": [
+      {
+        "id": "csf-dbms-acid-properties",
+        "title": "ACID Properties"
+      },
+      {
+        "id": "csf-dbms-cap-theorem",
+        "title": "CAP Theorem"
+      },
+      {
+        "id": "csf-dbms-clustered-vs-nonclustered",
+        "title": "Clustered Vs Non-Clustered Index"
+      },
+      {
+        "id": "csf-dbms-concurrency-problems",
+        "title": "Concurrency Problems"
+      },
+      {
+        "id": "csf-dbms-database-keys",
+        "title": "Database Keys"
+      },
+      {
+        "id": "csf-dbms-deadlock-handling",
+        "title": "Deadlock Handling"
+      },
+      {
+        "id": "csf-dbms-er-diagrams",
+        "title": "ER Diagrams"
+      },
+      {
+        "id": "csf-dbms-locking-mechanisms",
+        "title": "Locking Mechanisms"
+      },
+      {
+        "id": "csf-dbms-normalization",
+        "title": "Normalization"
+      },
+      {
+        "id": "csf-dbms-query-optimization",
+        "title": "Query Optimization"
+      },
+      {
+        "id": "csf-dbms-sharding-vs-replication",
+        "title": "Sharding Vs Replication"
+      },
+      {
+        "id": "csf-dbms-sql-vs-nosql",
+        "title": "SQL Vs NoSQL"
+      },
+      {
+        "id": "csf-dbms-transaction-states",
+        "title": "Transaction States"
+      },
+      {
+        "id": "csf-dbms-types-of-indexes",
+        "title": "Types Of Indexes"
+      },
+      {
+        "id": "les-cs-dbms",
+        "title": "Normalization, Transactions & B+ Tree Indexing"
+      }
+    ],
+    "subj-dsa": [
+      {
+        "id": "guide-algo-bellman-ford-algorithm",
+        "title": "Bellman–Ford Algorithm"
+      },
+      {
+        "id": "guide-algo-binary-search",
+        "title": "Binary Search"
+      },
+      {
+        "id": "guide-algo-breadth-first-search-bfs",
+        "title": "Breadth-First Search (BFS)"
+      },
+      {
+        "id": "guide-algo-depth-first-search-dfs",
+        "title": "Depth-First Search (DFS)"
+      },
+      {
+        "id": "guide-algo-dijkstra-s-algorithm",
+        "title": "Dijkstra's Algorithm"
+      },
+      {
+        "id": "guide-algo-disjoint-set",
+        "title": "Disjoint Set"
+      },
+      {
+        "id": "guide-algo-floyd-warshall-algorithm",
+        "title": "Floyd–Warshall Algorithm"
+      },
+      {
+        "id": "guide-algo-heap-data-structure",
+        "title": "Heap (data-structure)"
+      },
+      {
+        "id": "guide-algo-kruskal-s-algorithm",
+        "title": "Kruskal's Algorithm"
+      },
+      {
+        "id": "guide-algo-merge-sort",
+        "title": "Merge Sort"
+      },
+      {
+        "id": "guide-algo-quicksort",
+        "title": "Quicksort"
+      },
+      {
+        "id": "guide-algo-trie",
+        "title": "Trie"
+      },
+      {
+        "id": "guide-guide-array-cheatsheet-for-coding-interviews",
+        "title": "Array cheatsheet for coding interviews"
+      },
+      {
+        "id": "guide-guide-binary-cheatsheet-for-coding-interviews",
+        "title": "Binary cheatsheet for coding interviews"
+      },
+      {
+        "id": "guide-guide-data-structures-and-algorithms-study-cheatsheets-for-codin",
+        "title": "Data structures and algorithms study cheatsheets for coding interviews"
+      },
+      {
+        "id": "guide-guide-dynamic-programming-cheatsheet-for-coding-interviews",
+        "title": "Dynamic programming cheatsheet for coding interviews"
+      },
+      {
+        "id": "guide-guide-graph-cheatsheet-for-coding-interviews",
+        "title": "Graph cheatsheet for coding interviews"
+      },
+      {
+        "id": "guide-guide-hash-table-cheatsheet-for-coding-interviews",
+        "title": "Hash table cheatsheet for coding interviews"
+      },
+      {
+        "id": "guide-guide-heap-cheatsheet-for-coding-interviews",
+        "title": "Heap cheatsheet for coding interviews"
+      },
+      {
+        "id": "guide-guide-interval-cheatsheet-for-coding-interviews",
+        "title": "Interval cheatsheet for coding interviews"
+      },
+      {
+        "id": "guide-guide-linked-list-cheatsheet-for-coding-interviews",
+        "title": "Linked list cheatsheet for coding interviews"
+      },
+      {
+        "id": "guide-guide-matrix-cheatsheet-for-coding-interviews",
+        "title": "Matrix cheatsheet for coding interviews"
+      },
+      {
+        "id": "guide-guide-queue-cheatsheet-for-coding-interviews",
+        "title": "Queue cheatsheet for coding interviews"
+      },
+      {
+        "id": "guide-guide-recursion-cheatsheet-for-coding-interviews",
+        "title": "Recursion cheatsheet for coding interviews"
+      },
+      {
+        "id": "guide-guide-sorting-and-searching-cheatsheet-for-coding-interviews",
+        "title": "Sorting and searching cheatsheet for coding interviews"
+      },
+      {
+        "id": "guide-guide-stack-cheatsheet-for-coding-interviews",
+        "title": "Stack cheatsheet for coding interviews"
+      },
+      {
+        "id": "guide-guide-string-cheatsheet-for-coding-interviews",
+        "title": "String cheatsheet for coding interviews"
+      },
+      {
+        "id": "guide-guide-tree-cheatsheet-for-coding-interviews",
+        "title": "Tree cheatsheet for coding interviews"
+      },
+      {
+        "id": "guide-guide-trie-cheatsheet-for-coding-interviews",
+        "title": "Trie cheatsheet for coding interviews"
+      },
+      {
+        "id": "les-dsa-bfs-dfs",
+        "title": "BFS vs DFS Traversal Patterns"
+      },
+      {
+        "id": "les-dsa-bigo",
+        "title": "Time & Space Complexity Essentials"
+      },
+      {
+        "id": "les-dsa-bsearch",
+        "title": "Binary Search on Sorted Arrays & Answer Space"
+      },
+      {
+        "id": "les-dsa-dp",
+        "title": "Dynamic Programming: Memoization to Tabulation"
+      },
+      {
+        "id": "les-dsa-dsu",
+        "title": "Disjoint Set Union (Union-Find)"
+      },
+      {
+        "id": "les-dsa-window",
+        "title": "Two Pointers & Sliding Window"
+      }
+    ],
+    "subj-java": [
+      {
+        "id": "csf-oops-advanced-java-topics",
+        "title": "Advanced Java Topics - Enterprise-Level Concepts"
+      },
+      {
+        "id": "csf-oops-collections-framework",
+        "title": "📚 Collections Framework - Lists, Sets, Maps & Iteration"
+      },
+      {
+        "id": "csf-oops-custom-exceptions",
+        "title": "🎨 Custom Exceptions In Java - User-Defined Exception Classes"
+      },
+      {
+        "id": "csf-oops-exception-hierarchy",
+        "title": "🚨 Exception Hierarchy In Java - Understanding Error Types"
+      },
+      {
+        "id": "csf-oops-final-keyword",
+        "title": "🔒 Final Keyword In Java - Immutability And Constants"
+      },
+      {
+        "id": "csf-oops-garbage-collection",
+        "title": "🗑️ Garbage Collection In Java - Automatic Memory Management"
+      },
+      {
+        "id": "csf-oops-iteration-mechanisms",
+        "title": "Iteration Mechanisms - Collection Traversal"
+      },
+      {
+        "id": "csf-oops-java8-features",
+        "title": "Java 8 Features - Modern Java Programming"
+      },
+      {
+        "id": "csf-oops-jdk-jre-jvm",
+        "title": "☕ JDK Vs JRE Vs JVM - Java Platform Architecture"
+      },
+      {
+        "id": "csf-oops-list-implementations",
+        "title": "List Implementations - Ordered Collections"
+      },
+      {
+        "id": "csf-oops-map-implementations",
+        "title": "Map Implementations - Key-Value Pair Collections"
+      },
+      {
+        "id": "csf-oops-memory-management",
+        "title": "🧠 Memory Management In Java - Stack Vs Heap"
+      },
+      {
+        "id": "csf-oops-multithreading-basics",
+        "title": "🧵 Multithreading Basics - Concurrency And Parallel Programming"
+      },
+      {
+        "id": "csf-oops-queue-implementations",
+        "title": "Queue Implementations - FIFO Collections"
+      },
+      {
+        "id": "csf-oops-set-implementations",
+        "title": "Set Implementations - Unique Element Collections"
+      },
+      {
+        "id": "csf-oops-static-keyword",
+        "title": "🔧 Static Keyword In Java - Class-Level Members"
+      },
+      {
+        "id": "csf-oops-string-handling",
+        "title": "🧵 String Handling In Java - Immutability, Pool, And Performance"
+      },
+      {
+        "id": "csf-oops-this-super-keywords",
+        "title": "🔗 This & Super Keywords In Java - Reference Keywords"
+      },
+      {
+        "id": "csf-oops-throw-vs-throws",
+        "title": "🎯 Throw Vs Throws In Java - Exception Propagation Mechanisms"
+      },
+      {
+        "id": "csf-oops-try-catch-finally",
+        "title": "🔧 Try-Catch-Finally In Java - Exception Handling Blocks"
+      },
+      {
+        "id": "csf-oops-wrapper-classes",
+        "title": "Wrapper Classes - Primitive Object Wrappers"
+      },
+      {
+        "id": "les-java-jvm",
+        "title": "JDK vs JRE vs JVM & Memory Areas"
+      },
+      {
+        "id": "les-lang-java",
+        "title": "Java Collections Framework"
+      }
+    ],
+    "subj-oop": [
+      {
+        "id": "csf-oops-abstract-classes",
+        "title": "🏛️ Abstract Classes In Java - Partial Implementation And Code Reuse"
+      },
+      {
+        "id": "csf-oops-abstraction",
+        "title": "🎭 Abstraction - The Fourth Pillar Of OOP"
+      },
+      {
+        "id": "csf-oops-constructors",
+        "title": "🏗️ Constructors In Java - Object Initialization"
+      },
+      {
+        "id": "csf-oops-encapsulation",
+        "title": "🔒 Encapsulation - The First Pillar Of OOP"
+      },
+      {
+        "id": "csf-oops-inheritance",
+        "title": "🏗️ Inheritance - The Second Pillar Of OOP"
+      },
+      {
+        "id": "csf-oops-interfaces",
+        "title": "🔌 Interfaces In Java - Contracts And Multiple Inheritance"
+      },
+      {
+        "id": "csf-oops-method-overriding",
+        "title": "🔄 Method Overriding In Java - Runtime Polymorphism"
+      },
+      {
+        "id": "csf-oops-multiple-inheritance",
+        "title": "🔀 Multiple Inheritance In Java - Interfaces And Design Patterns"
+      },
+      {
+        "id": "csf-oops-polymorphism",
+        "title": "🔄 Polymorphism - The Third Pillar Of OOP"
+      },
+      {
+        "id": "guide-guide-object-oriented-programming",
+        "title": "Object-oriented programming"
+      },
+      {
+        "id": "les-oop-solid",
+        "title": "The Four OOP Pillars & SOLID"
+      }
+    ],
+    "subj-os": [
+      {
+        "id": "csf-os-coa-addressing-modes",
+        "title": "Addressing Modes"
+      },
+      {
+        "id": "csf-os-coa-cache-memory",
+        "title": "Cache Memory & Mapping Techniques"
+      },
+      {
+        "id": "csf-os-coa-cache-performance",
+        "title": "Cache Performance"
+      },
+      {
+        "id": "csf-os-coa-classic-sync-problems",
+        "title": "Classic Synchronization Problems"
+      },
+      {
+        "id": "csf-os-coa-cpu-scheduling",
+        "title": "CPU Scheduling Algorithms"
+      },
+      {
+        "id": "csf-os-coa-critical-section",
+        "title": "Critical Section Problem"
+      },
+      {
+        "id": "csf-os-coa-deadlock-management",
+        "title": "Deadlock Management"
+      },
+      {
+        "id": "csf-os-coa-directory-structures",
+        "title": "Directory Structures"
+      },
+      {
+        "id": "csf-os-coa-disk-scheduling",
+        "title": "Disk Scheduling Algorithms"
+      },
+      {
+        "id": "csf-os-coa-endianness",
+        "title": "Endianness"
+      },
+      {
+        "id": "csf-os-coa-file-organization",
+        "title": "File Organization Methods"
+      },
+      {
+        "id": "csf-os-coa-fragmentation",
+        "title": "Fragmentation"
+      },
+      {
+        "id": "csf-os-coa-instruction-cycle",
+        "title": "Instruction Cycle"
+      },
+      {
+        "id": "csf-os-coa-inter-process-communication",
+        "title": "Inter-Process Communication (IPC)"
+      },
+      {
+        "id": "csf-os-coa-interrupts",
+        "title": "Interrupts"
+      },
+      {
+        "id": "csf-os-coa-io-techniques",
+        "title": "I/O Techniques"
+      },
+      {
+        "id": "csf-os-coa-memory-allocation",
+        "title": "Memory Allocation Techniques"
+      },
+      {
+        "id": "csf-os-coa-memory-types",
+        "title": "Memory Types (RAM & ROM)"
+      },
+      {
+        "id": "csf-os-coa-paging",
+        "title": "Paging"
+      },
+      {
+        "id": "csf-os-coa-pipelining-hazards",
+        "title": "Pipelining & Hazards"
+      },
+      {
+        "id": "csf-os-coa-process-states",
+        "title": "Process States & State Transitions"
+      },
+      {
+        "id": "csf-os-coa-process-vs-thread",
+        "title": "Process Vs Thread"
+      },
+      {
+        "id": "csf-os-coa-raid-levels",
+        "title": "RAID Levels"
+      },
+      {
+        "id": "csf-os-coa-risc-vs-cisc",
+        "title": "RISC Vs CISC"
+      },
+      {
+        "id": "csf-os-coa-segmentation",
+        "title": "Segmentation"
+      },
+      {
+        "id": "csf-os-coa-semaphores-mutex",
+        "title": "Semaphores & Mutex"
+      },
+      {
+        "id": "csf-os-coa-thrashing",
+        "title": "Thrashing"
+      },
+      {
+        "id": "csf-os-coa-virtual-memory",
+        "title": "Virtual Memory & Page Replacement"
+      },
+      {
+        "id": "csf-os-coa-von-neumann-vs-harvard",
+        "title": "Von Neumann Vs Harvard Architecture"
+      },
+      {
+        "id": "les-cs-os",
+        "title": "Processes, Virtual Memory & Deadlocks"
+      }
+    ],
+    "subj-placement": [
+      {
+        "id": "les-pl-framework",
+        "title": "5-Step Live Coding Interview Framework"
+      }
+    ],
+    "subj-python": [
+      {
+        "id": "les-lang-python",
+        "title": "Python Problem-Solving Idioms"
+      }
+    ],
+    "subj-sql": [
+      {
+        "id": "csf-dbms-aggregate-functions",
+        "title": "Aggregate Functions"
+      },
+      {
+        "id": "csf-dbms-basic-sql-queries",
+        "title": "Basic SQL Queries"
+      },
+      {
+        "id": "csf-dbms-group-by-having-order",
+        "title": "GROUP BY, HAVING, ORDER BY"
+      },
+      {
+        "id": "csf-dbms-sql-joins",
+        "title": "SQL JOINs"
+      },
+      {
+        "id": "csf-dbms-subqueries",
+        "title": "Subqueries"
+      },
+      {
+        "id": "csf-dbms-views-procedures-triggers",
+        "title": "Views, Stored Procedures, Triggers"
+      },
+      {
+        "id": "les-sql-joins",
+        "title": "Joins, GROUP BY & HAVING"
+      },
+      {
+        "id": "les-sql-window",
+        "title": "CTEs & Window Functions"
+      }
+    ],
+    "subj-sysdesign": [
+      {
+        "id": "csf-rest-api-api-documentation",
+        "title": "API Documentation (OpenAPI/Swagger)"
+      },
+      {
+        "id": "csf-rest-api-api-gateway",
+        "title": "API Gateway"
+      },
+      {
+        "id": "csf-rest-api-api-monitoring",
+        "title": "API Monitoring"
+      },
+      {
+        "id": "csf-rest-api-api-testing",
+        "title": "Testing REST APIs"
+      },
+      {
+        "id": "csf-rest-api-api-versioning",
+        "title": "API Versioning Strategies"
+      },
+      {
+        "id": "csf-rest-api-api-vs-webservice",
+        "title": "API Vs Web Service"
+      },
+      {
+        "id": "csf-rest-api-async-operations",
+        "title": "Async Operations (202 Pattern)"
+      },
+      {
+        "id": "csf-rest-api-authentication",
+        "title": "Authentication Methods"
+      },
+      {
+        "id": "csf-rest-api-authentication-authorization",
+        "title": "Authentication & Authorization"
+      },
+      {
+        "id": "csf-rest-api-bulk-operations",
+        "title": "Bulk Operations"
+      },
+      {
+        "id": "csf-rest-api-caching",
+        "title": "Caching Strategies"
+      },
+      {
+        "id": "csf-rest-api-caching-performance",
+        "title": "Caching & Performance"
+      },
+      {
+        "id": "csf-rest-api-content-negotiation",
+        "title": "Content Negotiation"
+      },
+      {
+        "id": "csf-rest-api-cors",
+        "title": "CORS Handling"
+      },
+      {
+        "id": "csf-rest-api-crud-examples",
+        "title": "Complete CRUD Operations"
+      },
+      {
+        "id": "csf-rest-api-curl-examples",
+        "title": "Common CURL Commands"
+      },
+      {
+        "id": "csf-rest-api-data-validation",
+        "title": "Data Validation"
+      },
+      {
+        "id": "csf-rest-api-error-handling",
+        "title": "Error Handling & Response Formats"
+      },
+      {
+        "id": "csf-rest-api-file-operations",
+        "title": "File Upload/Download"
+      },
+      {
+        "id": "csf-rest-api-filtering-sorting",
+        "title": "Filtering & Sorting"
+      },
+      {
+        "id": "csf-rest-api-hateoas",
+        "title": "HATEOAS (Hypermedia As The Engine Of Application State)"
+      },
+      {
+        "id": "csf-rest-api-http-headers",
+        "title": "HTTP Headers In REST APIs"
+      },
+      {
+        "id": "csf-rest-api-http-methods",
+        "title": "HTTP Methods & CRUD Mapping"
+      },
+      {
+        "id": "csf-rest-api-http-methods-cheat",
+        "title": "HTTP Methods Cheat Sheet"
+      },
+      {
+        "id": "csf-rest-api-http-status-codes",
+        "title": "HTTP Status Codes"
+      },
+      {
+        "id": "csf-rest-api-idempotency",
+        "title": "Idempotency"
+      },
+      {
+        "id": "csf-rest-api-interview-questions",
+        "title": "Interview Questions Bank"
+      },
+      {
+        "id": "csf-rest-api-json-vs-xml",
+        "title": "JSON Vs XML"
+      },
+      {
+        "id": "csf-rest-api-jwt-tokens",
+        "title": "JWT & Token-Based Authentication"
+      },
+      {
+        "id": "csf-rest-api-microservices",
+        "title": "REST In Microservices"
+      },
+      {
+        "id": "csf-rest-api-mock-apis",
+        "title": "Mock APIs"
+      },
+      {
+        "id": "csf-rest-api-oauth2",
+        "title": "OAuth 2.0"
+      },
+      {
+        "id": "csf-rest-api-pagination-strategies",
+        "title": "Pagination Strategies"
+      },
+      {
+        "id": "csf-rest-api-parameters",
+        "title": "Path Vs Query Parameters"
+      },
+      {
+        "id": "csf-rest-api-rate-limiting",
+        "title": "Rate Limiting"
+      },
+      {
+        "id": "csf-rest-api-real-time-communication",
+        "title": "Long Polling Vs WebSockets Vs Server-Sent Events (SSE)"
+      },
+      {
+        "id": "csf-rest-api-request-response",
+        "title": "HTTP Request/Response Structure"
+      },
+      {
+        "id": "csf-rest-api-request-response-body",
+        "title": "Request/Response Body Structure"
+      },
+      {
+        "id": "csf-rest-api-rest-principles",
+        "title": "REST Principles & Constraints"
+      },
+      {
+        "id": "csf-rest-api-rest-vs-soap",
+        "title": "REST Vs SOAP Vs GraphQL"
+      },
+      {
+        "id": "csf-rest-api-restful-design",
+        "title": "RESTful Vs Non-RESTful Design"
+      },
+      {
+        "id": "csf-rest-api-search-queries",
+        "title": "Search & Complex Queries"
+      },
+      {
+        "id": "csf-rest-api-security-best-practices",
+        "title": "Security Best Practices For REST APIs"
+      },
+      {
+        "id": "csf-rest-api-stateless-communication",
+        "title": "Stateless Communication"
+      },
+      {
+        "id": "csf-rest-api-status-codes-quick",
+        "title": "Status Codes Quick Reference"
+      },
+      {
+        "id": "csf-rest-api-url-design",
+        "title": "URL Design & Resource Naming"
+      },
+      {
+        "id": "csf-rest-api-webhooks",
+        "title": "Webhooks"
+      },
+      {
+        "id": "csf-system-design-acid-vs-base",
+        "title": "ACID Vs BASE Properties"
+      },
+      {
+        "id": "csf-system-design-api-composition",
+        "title": "API Composition: Aggregating Microservice Data"
+      },
+      {
+        "id": "csf-system-design-api-gateway",
+        "title": "API Gateway"
+      },
+      {
+        "id": "csf-system-design-asynchronous-communication",
+        "title": "Asynchronous Communication Patterns"
+      },
+      {
+        "id": "csf-system-design-auth",
+        "title": "Authentication & Authorization: Securing Modern Applications"
+      },
+      {
+        "id": "csf-system-design-batch-processing",
+        "title": "Batch Processing"
+      },
+      {
+        "id": "csf-system-design-blob-storage",
+        "title": "Blob Storage"
+      },
+      {
+        "id": "csf-system-design-cache-invalidation",
+        "title": "Cache Invalidation"
+      },
+      {
+        "id": "csf-system-design-cache-systems",
+        "title": "Cache Systems"
+      },
+      {
+        "id": "csf-system-design-caching-levels",
+        "title": "Caching Levels"
+      },
+      {
+        "id": "csf-system-design-caching-strategies",
+        "title": "Caching Strategies"
+      },
+      {
+        "id": "csf-system-design-cap-theorem",
+        "title": "CAP Theorem"
+      },
+      {
+        "id": "csf-system-design-cdn",
+        "title": "Content Delivery Networks (CDN)"
+      },
+      {
+        "id": "csf-system-design-circuit-breaker",
+        "title": "Circuit Breaker: Preventing Cascade Failures"
+      },
+      {
+        "id": "csf-system-design-complex-event-processing",
+        "title": "Complex Event Processing (CEP)"
+      },
+      {
+        "id": "csf-system-design-consistency-patterns",
+        "title": "Consistency Patterns"
+      },
+      {
+        "id": "csf-system-design-cqrs-pattern",
+        "title": "CQRS (Command Query Responsibility Segregation)"
+      },
+      {
+        "id": "csf-system-design-data-warehousing",
+        "title": "Data Warehousing"
+      },
+      {
+        "id": "csf-system-design-database-federation",
+        "title": "Database Federation"
+      },
+      {
+        "id": "csf-system-design-database-replication",
+        "title": "Database Replication & Sharding"
+      },
+      {
+        "id": "csf-system-design-ddos-protection",
+        "title": "DDoS Protection: Defending Against Distributed Attacks"
+      },
+      {
+        "id": "csf-system-design-distributed-tracing",
+        "title": "Distributed Tracing: Tracking Requests Across Services"
+      },
+      {
+        "id": "csf-system-design-encryption",
+        "title": "Data Encryption: Securing Information At Rest And In Transit"
+      },
+      {
+        "id": "csf-system-design-event-sourcing",
+        "title": "Event Sourcing"
+      },
+      {
+        "id": "csf-system-design-instagram-design",
+        "title": "Instagram System Design"
+      },
+      {
+        "id": "csf-system-design-interview-tips",
+        "title": "System Design Interview Tips & Best Practices"
+      },
+      {
+        "id": "csf-system-design-linkedin-design",
+        "title": "LinkedIn System Design: Professional Networking Platform"
+      },
+      {
+        "id": "csf-system-design-load-balancers",
+        "title": "Load Balancers"
+      },
+      {
+        "id": "csf-system-design-message-queues",
+        "title": "Message Queues & Event Streaming"
+      },
+      {
+        "id": "csf-system-design-microservices",
+        "title": "Microservices Architecture"
+      },
+      {
+        "id": "csf-system-design-microservices-communication",
+        "title": "Microservices Communication: Patterns And Best Practices"
+      },
+      {
+        "id": "csf-system-design-monitoring-alerting",
+        "title": "Monitoring And Alerting"
+      },
+      {
+        "id": "csf-system-design-performance-metrics",
+        "title": "Performance Metrics"
+      },
+      {
+        "id": "csf-system-design-protocol-comparison",
+        "title": "Protocol Comparison: HTTP, WebSocket, GRPC"
+      },
+      {
+        "id": "csf-system-design-rate-limiting",
+        "title": "Rate Limiting: Protecting APIs From Abuse And Overload"
+      },
+      {
+        "id": "csf-system-design-realtime-analytics",
+        "title": "Real-Time Analytics: Stream Processing For Instant Insights"
+      },
+      {
+        "id": "csf-system-design-realtime-communication",
+        "title": "Real-Time Communication: WebSocket, SSE, Long Polling"
+      },
+      {
+        "id": "csf-system-design-reliability-availability",
+        "title": "Reliability & Availability"
+      },
+      {
+        "id": "csf-system-design-reverse-proxy",
+        "title": "Reverse Proxy & API Gateway"
+      },
+      {
+        "id": "csf-system-design-scalability",
+        "title": "Scalability"
+      },
+      {
+        "id": "csf-system-design-search-performance",
+        "title": "Search Performance Optimization"
+      },
+      {
+        "id": "csf-system-design-search-systems",
+        "title": "Search Systems"
+      },
+      {
+        "id": "csf-system-design-service-discovery",
+        "title": "Service Discovery: Finding And Registering Services"
+      },
+      {
+        "id": "csf-system-design-service-mesh",
+        "title": "Service Mesh: Infrastructure Layer For Microservices"
+      },
+      {
+        "id": "csf-system-design-sharding-strategies",
+        "title": "Database Sharding Strategies"
+      },
+      {
+        "id": "csf-system-design-sql-vs-nosql",
+        "title": "SQL Vs NoSQL Databases"
+      },
+      {
+        "id": "csf-system-design-stream-fault-tolerance",
+        "title": "Stream Fault Tolerance: Checkpointing And Recovery Mechanisms"
+      },
+      {
+        "id": "csf-system-design-stream-joins",
+        "title": "Stream Joins: Joining Multiple Data Streams"
+      },
+      {
+        "id": "csf-system-design-stream-metrics",
+        "title": "Stream Metrics: Performance Monitoring And Alerting"
+      },
+      {
+        "id": "csf-system-design-stream-performance",
+        "title": "Stream Performance: Optimization And Scaling Strategies"
+      },
+      {
+        "id": "csf-system-design-stream-processing",
+        "title": "Stream Processing"
+      },
+      {
+        "id": "csf-system-design-stream-processing-core",
+        "title": "Stream Processing Core"
+      },
+      {
+        "id": "csf-system-design-stream-processing-engines",
+        "title": "Stream Processing Engines: Apache Flink, Storm, And Spark Streaming"
+      },
+      {
+        "id": "csf-system-design-stream-windowing",
+        "title": "Stream Windowing Operations"
+      },
+      {
+        "id": "csf-system-design-synchronous-communication",
+        "title": "Synchronous Communication"
+      },
+      {
+        "id": "csf-system-design-system-design-interview-questions",
+        "title": "System Design Interview Questions"
+      },
+      {
+        "id": "csf-system-design-twitter-design",
+        "title": "Twitter System Design: Real-Time Microblogging Platform"
+      },
+      {
+        "id": "csf-system-design-uber-design",
+        "title": "Uber System Design: Global Ride-Hailing Platform"
+      },
+      {
+        "id": "csf-system-design-vector-search",
+        "title": "Vector Search: Semantic Search With Embeddings"
+      },
+      {
+        "id": "csf-system-design-web-crawler-design",
+        "title": "Web Crawler - Low Level Design (Part 1: Core Architecture)"
+      },
+      {
+        "id": "csf-system-design-web-crawler-implementation",
+        "title": "Web Crawler - Low Level Design (Part 2: Advanced Components & Implementation)"
+      },
+      {
+        "id": "csf-system-design-whatsapp-design",
+        "title": "WhatsApp System Design"
+      },
+      {
+        "id": "csf-system-design-youtube-design",
+        "title": "YouTube System Design"
+      },
+      {
+        "id": "les-sd-scale",
+        "title": "Load Balancing, Caching & Async Queues"
+      }
+    ]
+  },
+  "problems": [
+    {
+      "id": "lp-prob-balanced-brackets",
+      "slug": "balanced-brackets-validator",
+      "title": "Balanced Brackets Validator",
+      "difficulty": "EASY",
+      "topicTags": [
+        "Stack",
+        "Strings"
+      ]
+    },
+    {
+      "id": "lp-prob-tree-level-order",
+      "slug": "binary-tree-level-order",
+      "title": "Binary Tree Level Order Traversal",
+      "difficulty": "MEDIUM",
+      "topicTags": [
+        "Trees",
+        "BFS"
+      ]
+    },
+    {
+      "id": "lp-prob-grid-islands",
+      "slug": "count-connected-regions",
+      "title": "Count Connected Land Regions",
+      "difficulty": "MEDIUM",
+      "topicTags": [
+        "Graphs",
+        "DFS",
+        "BFS"
+      ]
+    },
+    {
+      "id": "lp-prob-cycle-detect",
+      "slug": "linked-list-cycle-detection",
+      "title": "Detect Cycle in Linked List",
+      "difficulty": "EASY",
+      "topicTags": [
+        "Linked List",
+        "Two Pointers"
+      ]
+    },
+    {
+      "id": "lp-prob-single-unique",
+      "slug": "find-single-unique-element",
+      "title": "Find Single Unique Element",
+      "difficulty": "EASY",
+      "topicTags": [
+        "Bit Manipulation"
+      ]
+    },
+    {
+      "id": "lp-prob-subsets",
+      "slug": "generate-power-set",
+      "title": "Generate Power Set",
+      "difficulty": "MEDIUM",
+      "topicTags": [
+        "Recursion",
+        "Backtracking"
+      ]
+    },
+    {
+      "id": "lp-prob-prefix-trie",
+      "slug": "implement-prefix-tree",
+      "title": "Implement Prefix Tree (Trie)",
+      "difficulty": "MEDIUM",
+      "topicTags": [
+        "Trie",
+        "Strings"
+      ]
+    },
+    {
+      "id": "lp-prob-kth-largest",
+      "slug": "kth-largest-element",
+      "title": "Kth Largest Element",
+      "difficulty": "MEDIUM",
+      "topicTags": [
+        "Heap",
+        "Priority Queue"
+      ]
+    },
+    {
+      "id": "lp-prob-longest-unique-substr",
+      "slug": "longest-substring-unique-chars",
+      "title": "Longest Substring Without Repeating Characters",
+      "difficulty": "MEDIUM",
+      "topicTags": [
+        "Sliding Window",
+        "Strings",
+        "Hash Map"
+      ]
+    },
+    {
+      "id": "lp-prob-activity-selection",
+      "slug": "maximum-non-overlapping-meetings",
+      "title": "Maximum Non-Overlapping Meetings",
+      "difficulty": "EASY",
+      "topicTags": [
+        "Greedy",
+        "Sorting"
+      ]
+    },
+    {
+      "id": "lp-prob-max-subarray",
+      "slug": "maximum-subarray-sum",
+      "title": "Maximum Subarray Sum",
+      "difficulty": "MEDIUM",
+      "topicTags": [
+        "Arrays",
+        "Dynamic Programming"
+      ]
+    },
+    {
+      "id": "lp-prob-merge-intervals",
+      "slug": "merge-overlapping-intervals",
+      "title": "Merge Overlapping Intervals",
+      "difficulty": "MEDIUM",
+      "topicTags": [
+        "Sorting",
+        "Intervals"
+      ]
+    },
+    {
+      "id": "lp-prob-coin-change",
+      "slug": "minimum-coins-for-sum",
+      "title": "Minimum Coins for Target Sum",
+      "difficulty": "MEDIUM",
+      "topicTags": [
+        "Dynamic Programming"
+      ]
+    },
+    {
+      "id": "lp-prob-pair-sum",
+      "slug": "pair-sum-indices",
+      "title": "Pair Sum Indices",
+      "difficulty": "EASY",
+      "topicTags": [
+        "Arrays",
+        "Hash Map"
+      ]
+    },
+    {
+      "id": "lp-prob-rotated-search",
+      "slug": "search-rotated-array",
+      "title": "Search in a Rotated Sorted Array",
+      "difficulty": "MEDIUM",
+      "topicTags": [
+        "Binary Search"
+      ]
+    }
+  ],
+  "sheets": [
+    {
+      "id": "sheet-launchpad-core",
+      "slug": "launchpad-core-dsa",
+      "title": "Launchpad Core DSA Track"
+    },
+    {
+      "id": "sheet-launchpad-interview",
+      "slug": "launchpad-interview-essentials",
+      "title": "Launchpad Interview Essentials"
+    }
+  ],
+  "aptitudeTopics": [
+    {
+      "topic": "Additional Basic Questions",
+      "count": 10
+    },
+    {
+      "topic": "AI/ML Foundations (91–100)",
+      "count": 30
+    },
+    {
+      "topic": "Algorithms (41–60)",
+      "count": 60
+    },
+    {
+      "topic": "Analogies",
+      "count": 30
+    },
+    {
+      "topic": "Analogy Questions (41–60)",
+      "count": 60
+    },
+    {
+      "topic": "Antonyms",
+      "count": 30
+    },
+    {
+      "topic": "Averages",
+      "count": 30
+    },
+    {
+      "topic": "Bar Graph-Based Questions (21–40)",
+      "count": 40
+    },
+    {
+      "topic": "Blood Relations",
+      "count": 30
+    },
+    {
+      "topic": "Caselet-Based Questions (81–100)",
+      "count": 60
+    },
+    {
+      "topic": "Cloze Test",
+      "count": 30
+    },
+    {
+      "topic": "Coding-Decoding",
+      "count": 15
+    },
+    {
+      "topic": "Combination Chart-Based Questions (41–60)",
+      "count": 20
+    },
+    {
+      "topic": "Computer Networks (71–80)",
+      "count": 30
+    },
+    {
+      "topic": "Critical Reasoning",
+      "count": 20
+    },
+    {
+      "topic": "Data Structures (21–40)",
+      "count": 60
+    },
+    {
+      "topic": "Data Sufficiency",
+      "count": 18
+    },
+    {
+      "topic": "Database Basics (61–70)",
+      "count": 30
+    },
+    {
+      "topic": "Directions",
+      "count": 30
+    },
+    {
+      "topic": "Idioms/Phrases",
+      "count": 30
+    },
+    {
+      "topic": "Jumbled Sentences",
+      "count": 30
+    },
+    {
+      "topic": "Line Graph-Based Questions (61–80)",
+      "count": 39
+    },
+    {
+      "topic": "Matrix Pattern Questions (61–80)",
+      "count": 51
+    },
+    {
+      "topic": "Miscellaneous",
+      "count": 20
+    },
+    {
+      "topic": "Multiple Table-Based Questions (1–20)",
+      "count": 20
+    },
+    {
+      "topic": "Non-Verbal Reasoning",
+      "count": 29
+    },
+    {
+      "topic": "Number Sequence Questions (1–20)",
+      "count": 60
+    },
+    {
+      "topic": "Number Systems",
+      "count": 30
+    },
+    {
+      "topic": "Odd One Out Questions (81–100)",
+      "count": 58
+    },
+    {
+      "topic": "Operating Systems (81–90)",
+      "count": 30
+    },
+    {
+      "topic": "Percentages",
+      "count": 30
+    },
+    {
+      "topic": "Permutations and Combinations",
+      "count": 20
+    },
+    {
+      "topic": "Pie Chart with Secondary Data-Based Questions (61–80)",
+      "count": 20
+    },
+    {
+      "topic": "Pie Chart-Based Questions (41–60)",
+      "count": 40
+    },
+    {
+      "topic": "Probability",
+      "count": 20
+    },
+    {
+      "topic": "Profit and Loss",
+      "count": 29
+    },
+    {
+      "topic": "Programming Fundamentals (1–20)",
+      "count": 59
+    },
+    {
+      "topic": "Puzzles",
+      "count": 30
+    },
+    {
+      "topic": "Ratios and Proportions",
+      "count": 29
+    },
+    {
+      "topic": "Reading Comprehension",
+      "count": 30
+    },
+    {
+      "topic": "Sentence Completion",
+      "count": 30
+    },
+    {
+      "topic": "Series",
+      "count": 28
+    },
+    {
+      "topic": "Shape Pattern Questions (21–40)",
+      "count": 60
+    },
+    {
+      "topic": "Simple and Compound Interest",
+      "count": 20
+    },
+    {
+      "topic": "Simple Interest",
+      "count": 10
+    },
+    {
+      "topic": "Spotting Errors",
+      "count": 30
+    },
+    {
+      "topic": "Stacked Bar Graph-Based Questions (21–40)",
+      "count": 20
+    },
+    {
+      "topic": "Syllogisms",
+      "count": 30
+    },
+    {
+      "topic": "Synonyms",
+      "count": 30
+    },
+    {
+      "topic": "Table-Based Questions (1–20)",
+      "count": 40
+    },
+    {
+      "topic": "Time and Distance",
+      "count": 29
+    },
+    {
+      "topic": "Time and Work",
+      "count": 28
+    },
+    {
+      "topic": "Verbal Analogies",
+      "count": 25
+    }
+  ],
+  "solutionTopics": [
+    {
+      "topic": "Arrays",
+      "count": 502
+    },
+    {
+      "topic": "Binary Search & Searching",
+      "count": 35
+    },
+    {
+      "topic": "Bit Manipulation",
+      "count": 42
+    },
+    {
+      "topic": "Competitive Programming",
+      "count": 177
+    },
+    {
+      "topic": "Dynamic Programming",
+      "count": 13
+    },
+    {
+      "topic": "General DSA",
+      "count": 839
+    },
+    {
+      "topic": "Graphs",
+      "count": 47
+    },
+    {
+      "topic": "Greedy",
+      "count": 5
+    },
+    {
+      "topic": "Hashing",
+      "count": 17
+    },
+    {
+      "topic": "Heaps",
+      "count": 3
+    },
+    {
+      "topic": "Linked Lists",
+      "count": 67
+    },
+    {
+      "topic": "Mathematics",
+      "count": 206
+    },
+    {
+      "topic": "OOP",
+      "count": 28
+    },
+    {
+      "topic": "Queues",
+      "count": 7
+    },
+    {
+      "topic": "Recursion & Backtracking",
+      "count": 20
+    },
+    {
+      "topic": "Sliding Window",
+      "count": 6
+    },
+    {
+      "topic": "Sorting",
+      "count": 70
+    },
+    {
+      "topic": "Stacks",
+      "count": 10
+    },
+    {
+      "topic": "Strings",
+      "count": 235
+    },
+    {
+      "topic": "Trees & BST",
+      "count": 145
+    },
+    {
+      "topic": "Tries",
+      "count": 1
+    },
+    {
+      "topic": "Two Pointers",
+      "count": 3
+    }
+  ]
+}
