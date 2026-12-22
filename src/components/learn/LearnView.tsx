@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { BookOpen, CheckCircle2, ChevronDown, ChevronRight, Clock, Code2, FileText, HelpCircle, Search, Sparkles } from 'lucide-react';
+import { BookOpen, CheckCircle2, ChevronDown, ChevronRight, Clock, Code2, Copy, ExternalLink, FileText, HelpCircle, Search, Sparkles } from 'lucide-react';
 import { useApp } from '../../context/AppContext.tsx';
 import { apiFetch } from '../../lib/api.ts';
 import { SimpleMarkdown } from '../ui/SimpleMarkdown.tsx';
@@ -53,9 +53,33 @@ interface PracticeQuestion {
   origin: string;
 }
 
+interface SolutionSummary {
+  canonicalKey: string;
+  title: string;
+  topic: string;
+  languages: string[];
+  sourceCount: number;
+  primaryRepo: string;
+}
+
+interface SolutionDetail {
+  canonicalKey: string;
+  title: string;
+  topic: string;
+  solutions: Record<string, string>;
+  sources: Array<{ repo: string; owner: string; filePath: string; commitSha: string; language: string }>;
+  permissionStatus: string;
+}
+
+const SOL_PROGRAMIZ: Record<string, string> = {
+  cpp: 'https://www.programiz.com/cpp-programming/online-compiler/',
+  java: 'https://www.programiz.com/java-programming/online-compiler/',
+  python: 'https://www.programiz.com/python-programming/online-compiler/',
+};
+
 export function LearnView() {
   const { session, navigate, showToast } = useApp();
-  const [mode, setMode] = useState<'courses' | 'guides' | 'practice' | 'aptitude'>('courses');
+  const [mode, setMode] = useState<'courses' | 'guides' | 'practice' | 'aptitude' | 'solutions'>('courses');
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [completedLessons, setCompletedLessons] = useState<string[]>([]);
   const [quizFeedback, setQuizFeedback] = useState<
@@ -91,6 +115,21 @@ export function LearnView() {
   const [aptQuery, setAptQuery] = useState('');
   const [aptPage, setAptPage] = useState(1);
   const [openAptIds, setOpenAptIds] = useState<Record<string, boolean>>({});
+
+  // Solution Library state (2,478 canonical multi-language DSA reference solutions)
+  const [solTotal, setSolTotal] = useState(0);
+  const [solMultiTotal, setSolMultiTotal] = useState(0);
+  const [solItems, setSolItems] = useState<SolutionSummary[]>([]);
+  const [solTopics, setSolTopics] = useState<string[]>([]);
+  const [solTopic, setSolTopic] = useState('All');
+  const [solLang, setSolLang] = useState('All');
+  const [solQuery, setSolQuery] = useState('');
+  const [solMultiOnly, setSolMultiOnly] = useState(false);
+  const [solPage, setSolPage] = useState(1);
+  const [solTotalPages, setSolTotalPages] = useState(1);
+  const [activeSolKey, setActiveSolKey] = useState<string | null>(null);
+  const [activeSol, setActiveSol] = useState<SolutionDetail | null>(null);
+  const [activeSolLang, setActiveSolLang] = useState<string>('cpp');
 
   const loadCurriculum = async () => {
     setLoading(true);
@@ -172,6 +211,54 @@ export function LearnView() {
       .then(setAptData)
       .catch(() => showToast('Unable to load aptitude question bank.', 'error'));
   }, [mode, aptCat, aptDiff, aptQuery, aptPage]);
+
+  useEffect(() => {
+    if (mode !== 'solutions') return;
+    const params = new URLSearchParams({
+      q: solQuery,
+      topic: solTopic,
+      language: solLang,
+      multiOnly: String(solMultiOnly),
+      page: String(solPage),
+      limit: '20',
+    });
+    void apiFetch<{
+      allTotal: number;
+      multiLanguageTotal: number;
+      total: number;
+      page: number;
+      totalPages: number;
+      topics: string[];
+      items: SolutionSummary[];
+    }>(`/api/library/solutions?${params.toString()}`)
+      .then((res) => {
+        setSolTotal(res.allTotal);
+        setSolMultiTotal(res.multiLanguageTotal);
+        setSolItems(res.items);
+        setSolTopics(res.topics);
+        setSolTotalPages(res.totalPages);
+        if (res.items.length > 0 && !res.items.some((i) => i.canonicalKey === activeSolKey)) {
+          setActiveSolKey(res.items[0].canonicalKey);
+        } else if (res.items.length === 0) {
+          setActiveSolKey(null);
+          setActiveSol(null);
+        }
+      })
+      .catch(() => showToast('Unable to load Solution Library.', 'error'));
+  }, [mode, solQuery, solTopic, solLang, solMultiOnly, solPage]);
+
+  useEffect(() => {
+    if (mode !== 'solutions' || !activeSolKey) return;
+    void apiFetch<SolutionDetail>(`/api/library/solutions/${encodeURIComponent(activeSolKey)}`)
+      .then((detail) => {
+        setActiveSol(detail);
+        const langs = Object.keys(detail.solutions);
+        if (langs.length > 0 && !langs.includes(activeSolLang)) {
+          setActiveSolLang(langs[0]);
+        }
+      })
+      .catch(() => setActiveSol(null));
+  }, [mode, activeSolKey]);
 
   const categories = ['All', 'DSA', 'Languages', 'Core CS', 'SQL', 'Aptitude', 'Placement'];
 
@@ -293,17 +380,18 @@ export function LearnView() {
             Self-contained Launchpad courses, MIT-licensed DSA reference guides, and a 1,742-question aptitude bank—no external redirects.
           </p>
         </div>
-        <div className="flex gap-1 p-1 rounded-lg bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B] self-start sm:self-auto">
+        <div className="flex flex-wrap gap-1 p-1 rounded-lg bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B] self-start sm:self-auto">
           {[
             { id: 'courses', label: `Courses (${subjects.length})` },
             { id: 'guides', label: `Guides & Notes (${guidesTotal})` },
             { id: 'practice', label: `Practice MCQs (${pqTotal})` },
             { id: 'aptitude', label: 'Aptitude Bank (1,742)' },
+            { id: 'solutions', label: solTotal > 0 ? `Solution Library (${solTotal.toLocaleString()})` : 'Solution Library' },
           ].map((t) => (
             <button
               key={t.id}
               type="button"
-              onClick={() => setMode(t.id as 'courses' | 'guides' | 'practice' | 'aptitude')}
+              onClick={() => setMode(t.id as 'courses' | 'guides' | 'practice' | 'aptitude' | 'solutions')}
               className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap ${
                 mode === t.id
                   ? 'bg-[#635BFF] text-white'
@@ -338,6 +426,180 @@ export function LearnView() {
               {cat}
             </button>
           ))}
+        </div>
+      )}
+
+      {mode === 'solutions' && (
+        <div className="space-y-4">
+          <div className="p-3 rounded-lg bg-[#F8FAFC] dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B] text-xs text-[#475569] dark:text-[#CBD5E1]">
+            <strong>Reference Solution Library:</strong> Solution-only code contributed with direct owner permission ({solMultiTotal} multi-language groups). These are reference solutions, not auto-graded problems.
+          </div>
+          <div className="flex flex-wrap gap-2 items-center">
+            <div className="relative flex-1 min-w-[200px] max-w-sm">
+              <Search className="w-4 h-4 absolute left-3 top-2.5 text-[#64748B]" />
+              <input
+                value={solQuery}
+                onChange={(e) => { setSolQuery(e.target.value); setSolPage(1); }}
+                placeholder="Search solutions by title or topic..."
+                className="w-full pl-9 pr-3 py-2 rounded-lg border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#111827] text-xs"
+              />
+            </div>
+            <select
+              value={solTopic}
+              onChange={(e) => { setSolTopic(e.target.value); setSolPage(1); }}
+              className="px-3 py-2 rounded-lg border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#111827] text-xs"
+            >
+              <option value="All">All Topics</option>
+              {solTopics.map((t) => (
+                <option key={t} value={t}>{t}</option>
+              ))}
+            </select>
+            <select
+              value={solLang}
+              onChange={(e) => { setSolLang(e.target.value); setSolPage(1); }}
+              className="px-3 py-2 rounded-lg border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#111827] text-xs"
+            >
+              <option value="All">All Languages</option>
+              <option value="cpp">C++</option>
+              <option value="java">Java</option>
+              <option value="python">Python</option>
+            </select>
+            <button
+              type="button"
+              onClick={() => { setSolMultiOnly((v) => !v); setSolPage(1); }}
+              className={`px-3 py-2 rounded-lg border text-xs font-medium transition-colors ${
+                solMultiOnly
+                  ? 'border-[#635BFF] bg-[#635BFF]/10 text-[#635BFF]'
+                  : 'border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#111827]'
+              }`}
+            >
+              Multi-language only ({solMultiTotal})
+            </button>
+          </div>
+
+          <div className="grid lg:grid-cols-12 gap-5 items-start">
+            <div className="lg:col-span-4 space-y-2">
+              {solItems.length === 0 ? (
+                <div className="p-6 rounded-xl bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B] text-xs text-[#64748B]">
+                  No reference solutions match your filters.
+                </div>
+              ) : (
+                solItems.map((item) => (
+                  <button
+                    key={item.canonicalKey}
+                    type="button"
+                    onClick={() => setActiveSolKey(item.canonicalKey)}
+                    className={`w-full text-left p-3 rounded-lg border text-xs transition-colors ${
+                      activeSolKey === item.canonicalKey
+                        ? 'bg-white dark:bg-[#111827] border-[#635BFF]'
+                        : 'bg-white dark:bg-[#111827] border-[#E2E8F0] dark:border-[#1E293B] hover:border-[#635BFF]/60'
+                    }`}
+                  >
+                    <div className="font-semibold truncate">{item.title}</div>
+                    <div className="flex items-center justify-between gap-2 mt-1 text-[11px] text-[#64748B]">
+                      <span>{item.topic}</span>
+                      <span className="font-mono uppercase">{item.languages.join(' · ')}</span>
+                    </div>
+                  </button>
+                ))
+              )}
+              {solTotalPages > 1 && (
+                <div className="flex items-center justify-between pt-2 text-xs">
+                  <button
+                    type="button"
+                    disabled={solPage <= 1}
+                    onClick={() => setSolPage((p) => Math.max(1, p - 1))}
+                    className="px-3 py-1 rounded border border-[#E2E8F0] dark:border-[#1E293B] disabled:opacity-40"
+                  >
+                    Prev
+                  </button>
+                  <span className="text-[#64748B]">Page {solPage}/{solTotalPages}</span>
+                  <button
+                    type="button"
+                    disabled={solPage >= solTotalPages}
+                    onClick={() => setSolPage((p) => Math.min(solTotalPages, p + 1))}
+                    className="px-3 py-1 rounded border border-[#E2E8F0] dark:border-[#1E293B] disabled:opacity-40"
+                  >
+                    Next
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <div className="lg:col-span-8">
+              {activeSol ? (
+                <div className="rounded-xl bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B] overflow-hidden">
+                  <div className="p-4 border-b border-[#E2E8F0] dark:border-[#1E293B] flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <div className="text-[11px] font-semibold text-[#635BFF]">{activeSol.topic}</div>
+                      <h2 className="font-display text-lg font-bold">{activeSol.title}</h2>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const code = activeSol.solutions[activeSolLang] || '';
+                          try {
+                            await navigator.clipboard?.writeText(code);
+                            showToast('Solution code copied.', 'success');
+                          } catch {
+                            showToast('Unable to copy automatically.', 'info');
+                          }
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E2E8F0] dark:border-[#1E293B] text-xs font-semibold hover:border-[#635BFF]"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>Copy</span>
+                      </button>
+                      {SOL_PROGRAMIZ[activeSolLang] && (
+                        <button
+                          type="button"
+                          onClick={() => window.open(SOL_PROGRAMIZ[activeSolLang], '_blank', 'noopener,noreferrer')}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#635BFF] text-white text-xs font-semibold hover:bg-[#5249F5]"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                          <span>Run on Programiz</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex gap-1 px-4 pt-3 pb-2 bg-[#F8FAFC] dark:bg-[#0B0F19] border-b border-[#E2E8F0] dark:border-[#1E293B]">
+                    {Object.keys(activeSol.solutions).map((l) => (
+                      <button
+                        key={l}
+                        type="button"
+                        onClick={() => setActiveSolLang(l)}
+                        className={`px-3 py-1 rounded-md text-xs font-semibold uppercase ${
+                          activeSolLang === l
+                            ? 'bg-[#635BFF] text-white'
+                            : 'text-[#64748B] hover:text-[#111827] dark:hover:text-[#F8FAFC]'
+                        }`}
+                      >
+                        {l === 'cpp' ? 'C++' : l}
+                      </button>
+                    ))}
+                  </div>
+                  <pre className="p-4 bg-[#0F172A] text-slate-100 text-xs font-mono overflow-x-auto max-h-[520px] leading-relaxed">
+                    <code>{activeSol.solutions[activeSolLang] || ''}</code>
+                  </pre>
+                  <div className="p-4 border-t border-[#E2E8F0] dark:border-[#1E293B] text-[11px] text-[#64748B] space-y-1">
+                    <div className="font-semibold text-[#334155] dark:text-[#CBD5E1]">
+                      Source Attribution (Direct Owner Permission)
+                    </div>
+                    {activeSol.sources.map((s, idx) => (
+                      <div key={idx}>
+                        {s.repo} · <span className="font-mono">{s.filePath}</span> ({s.language.toUpperCase()}, commit <span className="font-mono">{s.commitSha.slice(0, 7)}</span>)
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <div className="p-8 rounded-xl bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B] text-xs text-[#64748B]">
+                  Select a solution from the list to view code and source attribution.
+                </div>
+              )}
+            </div>
+          </div>
         </div>
       )}
 

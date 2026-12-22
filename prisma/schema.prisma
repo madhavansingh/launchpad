@@ -165,8 +165,9 @@ model ContentSource {
   modificationAllowed   Boolean  @default(false)
   createdAt             DateTime @default(now())
 
-  lessons   Lesson[]
-  questions Question[]
+  lessons         Lesson[]
+  questions       Question[]
+  solutionSources SolutionSource[]
 }
 
 model Subject {
@@ -885,4 +886,63 @@ model AuditLog {
 
   @@index([actorId])
   @@index([entityType, entityId])
+}
+
+// ==========================================
+// 8. AUTHORIZED REFERENCE SOLUTION LIBRARY
+// ==========================================
+
+model SolutionEntry {
+  id               String        @id
+  canonicalKey     String        @unique
+  title            String
+  topic            String
+  subtopic         String        @default("")
+  languages        String[]      @default([])
+  languageCount    Int           @default(1)
+  primaryRepo      String
+  sourceCount      Int           @default(1)
+  fingerprint      String
+  permissionStatus String        @default("owner_direct_permission")
+  status           ContentStatus @default(PUBLISHED)
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  variants SolutionVariant[]
+  sources  SolutionSource[]
+
+  @@index([topic])
+  @@index([languageCount])
+  @@index([primaryRepo])
+  @@index([title])
+}
+
+model SolutionVariant {
+  id       String @id
+  entryId  String
+  language String
+  code     String
+
+  entry SolutionEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+
+  @@unique([entryId, language])
+  @@index([language])
+}
+
+model SolutionSource {
+  id        String  @id
+  entryId   String
+  sourceId  String?
+  repo      String
+  owner     String
+  filePath  String
+  commitSha String
+  language  String
+
+  entry  SolutionEntry  @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  source ContentSource? @relation(fields: [sourceId], references: [id], onDelete: SetNull)
+
+  @@index([entryId])
+  @@index([repo])
+  @@index([sourceId])
 }

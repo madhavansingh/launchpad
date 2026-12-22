@@ -1181,5 +1181,114 @@ export function createApiRouter(): Router {
     res.json(JSON.parse(fs.readFileSync(p, 'utf-8')));
   });
 
+  // --- AUTHORIZED SOLUTION LIBRARY (100% Supabase PostgreSQL via Prisma — zero local JSON dependency) ---
+  let solMetaCache: { topics: string[]; repos: string[]; allTotal: number; multiLanguageTotal: number; ts: number } | null = null;
+
+  router.get('/library/solutions', async (req, res) => {
+    try {
+      const q = String(req.query.q || '').trim();
+      const topic = String(req.query.topic || 'All');
+      const lang = String(req.query.language || 'All').toLowerCase();
+      const repo = String(req.query.repo || 'All');
+      const multiOnly = String(req.query.multiOnly || 'false') === 'true';
+      const page = Math.max(1, Number(req.query.page) || 1);
+      const limit = Math.min(60, Math.max(1, Number(req.query.limit) || 25));
+
+      const where: Record<string, unknown> = { status: 'PUBLISHED' };
+      if (topic !== 'All') where.topic = topic;
+      if (lang !== 'all') where.languages = { has: lang };
+      if (multiOnly) where.languageCount = { gte: 2 };
+      if (repo !== 'All') where.sources = { some: { repo } };
+      if (q) {
+        where.OR = [
+          { title: { contains: q, mode: 'insensitive' } },
+          { topic: { contains: q, mode: 'insensitive' } },
+        ];
+      }
+
+      const now = Date.now();
+      if (!solMetaCache || now - solMetaCache.ts > 300_000) {
+        const [allTotal, multiLanguageTotal, topicGroups, repoGroups] = await Promise.all([
+          prisma.solutionEntry.count({ where: { status: 'PUBLISHED' } }),
+          prisma.solutionEntry.count({ where: { status: 'PUBLISHED', languageCount: { gte: 2 } } }),
+          prisma.solutionEntry.groupBy({ by: ['topic'], where: { status: 'PUBLISHED' } }),
+          prisma.solutionSource.groupBy({ by: ['repo'] }),
+        ]);
+        solMetaCache = {
+          allTotal,
+          multiLanguageTotal,
+          topics: topicGroups.map((t) => t.topic).sort(),
+          repos: repoGroups.map((r) => r.repo).sort(),
+          ts: now,
+        };
+      }
+
+      const total = await prisma.solutionEntry.count({ where });
+      const totalPages = Math.max(1, Math.ceil(total / limit));
+      const safePage = Math.min(page, totalPages);
+
+      const items = await prisma.solutionEntry.findMany({
+        where,
+        orderBy: [{ sourceCount: 'desc' }, { title: 'asc' }],
+        skip: (safePage - 1) * limit,
+        take: limit,
+        select: {
+          canonicalKey: true,
+          title: true,
+          topic: true,
+          languages: true,
+          sourceCount: true,
+          primaryRepo: true,
+        },
+      });
+
+      res.json({
+        available: solMetaCache.allTotal > 0,
+        allTotal: solMetaCache.allTotal,
+        multiLanguageTotal: solMetaCache.multiLanguageTotal,
+        total,
+        page: safePage,
+        totalPages,
+        topics: solMetaCache.topics,
+        repos: solMetaCache.repos,
+        items,
+      });
+    } catch (err) {
+      console.error('GET /api/library/solutions failed:', err instanceof Error ? err.message : err);
+      res.status(503).json({ error: 'Solution Library is temporarily unavailable.' });
+    }
+  });
+
+  router.get('/library/solutions/:key', async (req, res) => {
+    try {
+      const entry = await prisma.solutionEntry.findUnique({
+        where: { canonicalKey: req.params.key },
+        include: {
+          variants: { select: { language: true, code: true } },
+          sources: {
+            select: { repo: true, owner: true, filePath: true, commitSha: true, language: true },
+          },
+        },
+      });
+      if (!entry) {
+        res.status(404).json({ error: 'Solution entry not found.' });
+        return;
+      }
+      const solutions: Record<string, string> = {};
+      for (const v of entry.variants) solutions[v.language] = v.code;
+      res.json({
+        canonicalKey: entry.canonicalKey,
+        title: entry.title,
+        topic: entry.topic,
+        solutions,
+        sources: entry.sources,
+        permissionStatus: entry.permissionStatus,
+      });
+    } catch (err) {
+      console.error('GET /api/library/solutions/:key failed:', err instanceof Error ? err.message : err);
+      res.status(503).json({ error: 'Unable to load solution details right now.' });
+    }
+  });
+
   return router;
 }
